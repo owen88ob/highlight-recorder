@@ -1,6 +1,7 @@
 package com.highlightrecorder.ui
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -9,12 +10,18 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -22,8 +29,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.highlightrecorder.data.SettingsHolder
 import com.highlightrecorder.service.RecordingService
+import com.highlightrecorder.ui.community.CommunityViewModel
 
 @Composable
 fun HomeScreen(
@@ -32,6 +41,7 @@ fun HomeScreen(
     onGoOnboarding: () -> Unit,
     onGoSettings: () -> Unit,
     onGoLibrary: () -> Unit,
+    onGoAccount: () -> Unit,
 ) {
     val state by viewModel.recordingState.collectAsState()
     val buffered by viewModel.bufferedSeconds.collectAsState()
@@ -55,6 +65,9 @@ fun HomeScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(start = 6.dp, bottom = 2.dp),
             )
+            Spacer(Modifier.weight(1f))
+            // 右上角账号入口:已登录显示昵称,未登录点按去注册/登录
+            AccountChip(onClick = onGoAccount)
         }
 
         if (!perms.mandatoryOk) {
@@ -138,6 +151,41 @@ fun HomeScreen(
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton(onClick = onGoSettings, modifier = Modifier.weight(1f)) { Text("设置") }
             OutlinedButton(onClick = onGoLibrary, modifier = Modifier.weight(1f)) { Text("视频库") }
+        }
+    }
+}
+
+/** 主页右上角账号胶囊:已登录显示昵称(带状态点),未登录显示"未登录",点按进入登录/注册页。 */
+@Composable
+private fun AccountChip(onClick: () -> Unit) {
+    val vm: CommunityViewModel = viewModel()
+    val account by vm.account.collectAsState()
+    val loggedIn = account.loggedIn
+
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (loggedIn) MaterialTheme.colorScheme.primary
+                        else MaterialTheme.colorScheme.outline,
+                    ),
+            )
+            Spacer(Modifier.padding(start = 6.dp))
+            Text(
+                if (loggedIn) account.username ?: "已登录" else "未登录",
+                style = MaterialTheme.typography.bodySmall,
+            )
         }
     }
 }

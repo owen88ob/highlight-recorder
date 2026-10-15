@@ -15,6 +15,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalLifecycleOwner
@@ -23,12 +24,16 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.highlightrecorder.service.RecordingService
+import com.highlightrecorder.data.VideoItem
 import com.highlightrecorder.ui.HomeScreen
 import com.highlightrecorder.ui.LibraryScreen
 import com.highlightrecorder.ui.MainViewModel
 import com.highlightrecorder.ui.OnboardingScreen
 import com.highlightrecorder.ui.SettingsScreen
 import com.highlightrecorder.ui.TrashScreen
+import com.highlightrecorder.ui.community.AccountScreen
+import com.highlightrecorder.ui.community.MyVideosScreen
+import com.highlightrecorder.ui.community.UploadScreen
 import com.highlightrecorder.ui.theme.HighlightRecorderTheme
 
 class MainActivity : ComponentActivity() {
@@ -63,10 +68,19 @@ class MainActivity : ComponentActivity() {
                     var route by rememberSaveable {
                         mutableStateOf(if (vm.onboarded.value) "home" else "onboarding")
                     }
+                    // 待上传的本地视频(视频库点「上传到社区」带过来)
+                    var uploadItem by remember { mutableStateOf<VideoItem?>(null) }
 
                     // 子页面的返回(含侧滑手势)统一回到上一级;主页/引导页返回走系统默认(退出)
-                    BackHandler(enabled = route == "settings" || route == "library" || route == "trash") {
-                        route = if (route == "trash") "library" else "home"
+                    BackHandler(
+                        enabled = route in setOf("settings", "library", "trash", "account", "myvideos", "upload"),
+                    ) {
+                        route = when (route) {
+                            "trash" -> "library"
+                            "account", "myvideos" -> "settings"
+                            "upload" -> "library"
+                            else -> "home"
+                        }
                     }
 
                     // 前后台切换时刷新权限状态(从系统设置返回后自动检测)
@@ -112,12 +126,35 @@ class MainActivity : ComponentActivity() {
                         "settings" -> SettingsScreen(
                             viewModel = vm,
                             onBack = { route = "home" },
+                            onGoAccount = { route = "account" },
+                            onGoMyVideos = { route = "myvideos" },
                         )
 
                         "library" -> LibraryScreen(
                             onBack = { route = "home" },
                             onGoTrash = { route = "trash" },
+                            onUpload = { item ->
+                                uploadItem = item
+                                route = "upload"
+                            },
                         )
+
+                        "account" -> AccountScreen(
+                            onBack = { route = "settings" },
+                            onDone = { route = "settings" },
+                        )
+
+                        "myvideos" -> MyVideosScreen(onBack = { route = "settings" })
+
+                        "upload" -> uploadItem?.let { item ->
+                            UploadScreen(
+                                item = item,
+                                onBack = {
+                                    uploadItem = null
+                                    route = "library"
+                                },
+                            )
+                        } ?: run { route = "library" }
 
                         "trash" -> TrashScreen(onBack = { route = "library" })
 
@@ -127,6 +164,7 @@ class MainActivity : ComponentActivity() {
                             onGoOnboarding = { route = "onboarding" },
                             onGoSettings = { route = "settings" },
                             onGoLibrary = { route = "library" },
+                            onGoAccount = { route = "account" },
                         )
                     }
                 }

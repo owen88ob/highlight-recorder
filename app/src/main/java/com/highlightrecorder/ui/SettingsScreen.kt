@@ -32,10 +32,16 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.highlightrecorder.data.AudioSource
 import com.highlightrecorder.data.needsMic
+import com.highlightrecorder.ui.community.CommunityAccountSection
 import kotlin.math.roundToInt
 
 @Composable
-fun SettingsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
+fun SettingsScreen(
+    viewModel: MainViewModel,
+    onBack: () -> Unit,
+    onGoAccount: () -> Unit,
+    onGoMyVideos: () -> Unit,
+) {
     val settings by viewModel.settings.collectAsState()
 
     val hevcSupported = remember {
@@ -234,6 +240,11 @@ fun SettingsScreen(viewModel: MainViewModel, onBack: () -> Unit) {
 
         // ---- 赞助 ----
         SponsorSection()
+
+        // ---- 社区账号(P7:上传/我的社区视频)----
+        Section("社区账号") {
+            CommunityAccountSection(onGoAccount = onGoAccount, onGoMyVideos = onGoMyVideos)
+        }
 
         Spacer(Modifier.height(4.dp))
         androidx.compose.material3.OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) {

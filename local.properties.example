@@ -1,0 +1,14 @@
+# 本文件是 local.properties 的模板(真实 local.properties 不入库)。
+# 复制为 local.properties 后按需填写。
+
+# Android SDK 路径(按本机实际)
+sdk.dir=D:\\Owen\\Desktop\\Game Camera\\.android-sdk
+
+# ============================================================
+# 社区上传验签 secret(必填,否则社区上传接口全部 401「App 签名校验失败」)
+# ⚠️ 正式值由用户提供:必须与社区站 deploy/.env 的
+#    APP_SIGN_SECRET_V{versionCode} 完全一致(当前 versionCode=11 → APP_SIGN_SECRET_V11)。
+# ⚠️ 生产硬化:secret 应挪进 NDK(libappsign.so),本期先 BuildConfig 注入,
+#    APK 可被反编译读出——这是已声明的安全边界(docs/01 §6.1),NDK 化列为后续项。
+# ============================================================
+APP_SIGN_SECRET=dev-secret-change-me

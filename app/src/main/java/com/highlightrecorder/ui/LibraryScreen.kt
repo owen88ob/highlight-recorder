@@ -57,7 +57,11 @@ import java.util.Locale
  * 删除一律经二次确认后移入回收站(见 TrashScreen)。
  */
 @Composable
-fun LibraryScreen(onBack: () -> Unit, onGoTrash: () -> Unit) {
+fun LibraryScreen(
+    onBack: () -> Unit,
+    onGoTrash: () -> Unit,
+    onUpload: (VideoItem) -> Unit,
+) {
     val context = LocalContext.current
     val repo = remember { VideoRepository(context) }
     val scope = rememberCoroutineScope()
@@ -195,6 +199,7 @@ fun LibraryScreen(onBack: () -> Unit, onGoTrash: () -> Unit) {
                             if (!selectionMode) selected = setOf(item.id)
                         },
                         onShare = { share(listOf(item)) },
+                        onUpload = { onUpload(item) },
                         onDelete = { pendingTrash = listOf(item) },
                     )
                 }
@@ -214,6 +219,7 @@ private fun ClipRow(
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onShare: () -> Unit,
+    onUpload: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -282,6 +288,7 @@ private fun ClipRow(
                 if (!selectionMode) {
                     Row {
                         TextButton(onClick = onShare) { Text("分享") }
+                        TextButton(onClick = onUpload) { Text("上传到社区") }
                         TextButton(onClick = onDelete) { Text("删除") }
                     }
                 }
