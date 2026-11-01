@@ -28,6 +28,9 @@ class SettingsRepository(private val context: Context) {
         val OVERLAY_SCALE = floatPreferencesKey("overlay_scale")
         val OVERLAY_EDGE = booleanPreferencesKey("overlay_edge_hide")
         val OVERLAY_HIDDEN = booleanPreferencesKey("overlay_hidden")
+        val OVERLAY_DISABLED = booleanPreferencesKey("overlay_disabled")
+        val OVERLAY_LABEL = stringPreferencesKey("overlay_label")
+        val CAPTURE_SINGLE_APP = booleanPreferencesKey("capture_single_app")
         val TRASH_DAYS = intPreferencesKey("trash_auto_delete_days")
     }
 
@@ -43,7 +46,9 @@ class SettingsRepository(private val context: Context) {
         overlayAlpha = p[Keys.OVERLAY_ALPHA] ?: 0.85f,
         overlayScale = p[Keys.OVERLAY_SCALE] ?: 1.0f,
         overlayEdgeHide = p[Keys.OVERLAY_EDGE] ?: false,
-        overlayHidden = p[Keys.OVERLAY_HIDDEN] ?: false,
+        overlayDisabled = p[Keys.OVERLAY_DISABLED] ?: false,
+        overlayLabel = p[Keys.OVERLAY_LABEL]?.trim()?.takeIf { it.isNotEmpty() }?.take(4) ?: "存",
+        captureSingleApp = p[Keys.CAPTURE_SINGLE_APP] ?: false,
         trashAutoDeleteDays = p[Keys.TRASH_DAYS] ?: 30,
     )
 
@@ -57,7 +62,9 @@ class SettingsRepository(private val context: Context) {
         p[Keys.OVERLAY_ALPHA] = s.overlayAlpha
         p[Keys.OVERLAY_SCALE] = s.overlayScale
         p[Keys.OVERLAY_EDGE] = s.overlayEdgeHide
-        p[Keys.OVERLAY_HIDDEN] = s.overlayHidden
+        p[Keys.OVERLAY_DISABLED] = s.overlayDisabled
+        p[Keys.OVERLAY_LABEL] = s.overlayLabel.trim().takeIf { it.isNotEmpty() }?.take(4) ?: "存"
+        p[Keys.CAPTURE_SINGLE_APP] = s.captureSingleApp
         p[Keys.TRASH_DAYS] = s.trashAutoDeleteDays
     }
 

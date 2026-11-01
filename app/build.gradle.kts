@@ -90,6 +90,11 @@ dependencies {
     // 上传任务(退后台继续,约束网络可用);选择理由见 upload/UploadWorker.kt 头注
     implementation("androidx.work:work-runtime-ktx:2.10.0")
     // 注册页图形验证码 SVG 渲染(服务端下发 svg 文本)
+    // 视频库内置观看页(Media3 ExoPlayer)
+    implementation("androidx.media3:media3-exoplayer:1.5.1")
+    implementation("androidx.media3:media3-ui:1.5.1")
+
+    // 注册页图形验证码 SVG 渲染(服务端下发 svg 文本)
     implementation("com.caverock:androidsvg-aar:1.4")
 
     debugImplementation("androidx.compose.ui:ui-tooling")

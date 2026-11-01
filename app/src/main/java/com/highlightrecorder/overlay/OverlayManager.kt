@@ -56,8 +56,8 @@ class OverlayManager(private val context: Context) {
             return
         }
         val settings = SettingsHolder.current
-        if (settings.overlayHidden) {
-            Log.i(TAG, "overlay hidden by settings")
+        if (settings.overlayDisabled) {
+            Log.i(TAG, "overlay disabled by settings")
             return
         }
         val view = FloatingButtonView(context)
@@ -185,12 +185,7 @@ class OverlayManager(private val context: Context) {
         // y 也钳制回屏幕内(拖动已限制,这里是旋转等边界情况的兜底)
         params.y = params.y.coerceIn(0, (screenH - view.height).coerceAtLeast(0))
         val center = params.x + view.width / 2
-        val edgeHide = SettingsHolder.current.overlayEdgeHide
-        val target = if (center < screenW / 2) {
-            if (edgeHide) -view.width / 2 else 0
-        } else {
-            if (edgeHide) screenW - view.width / 2 else screenW - view.width
-        }
+        val target = if (center < screenW / 2) 0 else screenW - view.width
         ValueAnimator.ofInt(params.x, target).apply {
             duration = 180
             addUpdateListener {

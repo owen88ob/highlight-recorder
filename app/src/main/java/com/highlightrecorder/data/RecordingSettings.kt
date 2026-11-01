@@ -16,8 +16,12 @@ data class RecordingSettings(
     val overlayAlpha: Float = 0.85f,
     val overlayScale: Float = 1.0f,
     val overlayEdgeHide: Boolean = false,
-    /** 彻底隐藏悬浮球(录制仍继续,从 App 设置恢复)。 */
-    val overlayHidden: Boolean = false,
+    /** 无悬浮窗模式:完全不显示悬浮球,用通知栏按钮控制录制/保存。 */
+    val overlayDisabled: Boolean = false,
+    /** 悬浮球中心文字,默认“存”,可自定义 */
+    val overlayLabel: String = "存",
+    /** 录制范围:false=整个屏幕;true=录制单个应用(Android 14+,在系统弹窗里选)。 */
+    val captureSingleApp: Boolean = false,
     /** 回收站自动清理天数。 */
     val trashAutoDeleteDays: Int = 30,
 )

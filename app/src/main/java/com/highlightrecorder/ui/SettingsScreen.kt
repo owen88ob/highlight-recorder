@@ -24,6 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,10 +53,16 @@ fun SettingsScreen(
         }
     }
 
+    // 记住用户原本想选的音源,授权回调里恢复,而不是固定切成纯麦克风
+    val pendingAudioSource = remember { mutableStateOf<AudioSource?>(null) }
     val micLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { granted ->
-        if (granted) viewModel.updateSettings { it.copy(audioSource = AudioSource.MIC) }
+        val wanted = pendingAudioSource.value
+        pendingAudioSource.value = null
+        if (granted && wanted != null) {
+            viewModel.updateSettings { it.copy(audioSource = wanted) }
+        }
     }
 
     Column(
@@ -165,8 +172,10 @@ fun SettingsScreen(
                 selected = settings.audioSource,
             ) { v ->
                 when {
-                    v.needsMic() && !viewModel.permissions.value.mic ->
+                    v.needsMic() && !viewModel.permissions.value.mic -> {
+                        pendingAudioSource.value = v  // 记住目标音源,授权成功后恢复
                         micLauncher.launch(android.Manifest.permission.RECORD_AUDIO)
+                    }
                     else -> viewModel.updateSettings { it.copy(audioSource = v) }
                 }
             }
@@ -182,46 +191,80 @@ fun SettingsScreen(
             }
         }
 
-        // ---- 悬浮窗 ----
-        Section("悬浮窗外观") {
+        // ---- 录制范围 ----
+        Section("录制范围") {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text("彻底隐藏悬浮球")
+                    Text("只录制单个应用")
                     Text(
-                        "隐藏后仍正常录制,从本页恢复显示",
+                        if (android.os.Build.VERSION.SDK_INT >= 34) {
+                            "开始录制时在系统弹窗里选择要录的应用;切出该应用的画面不会入镜"
+                        } else {
+                            "需要 Android 14 及以上系统,当前设备仅支持录制整个屏幕"
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 Switch(
-                    checked = settings.overlayHidden,
-                    onCheckedChange = { on -> viewModel.updateSettings { it.copy(overlayHidden = on) } },
+                    checked = settings.captureSingleApp,
+                    onCheckedChange = { on -> viewModel.updateSettings { it.copy(captureSingleApp = on) } },
+                    enabled = android.os.Build.VERSION.SDK_INT >= 34,
                 )
             }
-            Text("透明度 %.0f%%".format(settings.overlayAlpha * 100), style = MaterialTheme.typography.bodySmall)
-            Slider(
-                value = settings.overlayAlpha,
-                onValueChange = { v -> viewModel.updateSettings { it.copy(overlayAlpha = v) } },
-                valueRange = 0f..1f,
-            )
-            if (settings.overlayAlpha < 0.05f) {
-                Text(
-                    "完全透明时悬浮球仍在原位可点,建议配合记住位置或改用彻底隐藏",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            Text("大小 %.2fx".format(settings.overlayScale), style = MaterialTheme.typography.bodySmall)
-            Slider(
-                value = settings.overlayScale,
-                onValueChange = { v -> viewModel.updateSettings { it.copy(overlayScale = v) } },
-                valueRange = 0.75f..1.5f,
-            )
+        }
+
+        // ---- 悬浮窗 ----
+        Section("悬浮窗外观") {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("贴边时半隐藏", modifier = Modifier.weight(1f))
+                Column(Modifier.weight(1f)) {
+                    Text("无悬浮窗模式")
+                    Text(
+                        "完全不显示悬浮球,用通知栏「保存回放 / 停止」按钮控制录制。需允许 Android 原生通知栏显示本应用通知,否则无法使用此模式",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Switch(
-                    checked = settings.overlayEdgeHide,
-                    onCheckedChange = { on -> viewModel.updateSettings { it.copy(overlayEdgeHide = on) } },
+                    checked = settings.overlayDisabled,
+                    onCheckedChange = { on -> viewModel.updateSettings { it.copy(overlayDisabled = on) } },
+                )
+            }
+            if (!settings.overlayDisabled) {
+                Text("透明度 %.0f%%".format(settings.overlayAlpha * 100), style = MaterialTheme.typography.bodySmall)
+                Slider(
+                    value = settings.overlayAlpha,
+                    onValueChange = { v -> viewModel.updateSettings { it.copy(overlayAlpha = v) } },
+                    valueRange = 0f..1f,
+                )
+                if (settings.overlayAlpha < 0.05f) {
+                    Text(
+                        "完全透明时悬浮球仍在原位可点,建议提高透明度或改用无悬浮窗模式",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+                Text("大小 %.2fx".format(settings.overlayScale), style = MaterialTheme.typography.bodySmall)
+                Slider(
+                    value = settings.overlayScale,
+                    onValueChange = { v -> viewModel.updateSettings { it.copy(overlayScale = v) } },
+                    valueRange = 0.75f..1.5f,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("贴边时半隐藏", modifier = Modifier.weight(1f))
+                    Switch(
+                        checked = settings.overlayEdgeHide,
+                        onCheckedChange = { on -> viewModel.updateSettings { it.copy(overlayEdgeHide = on) } },
+                    )
+                }
+                Text("悬浮球文字(最多 4 个字,默认“存”)", style = MaterialTheme.typography.bodySmall)
+                androidx.compose.material3.OutlinedTextField(
+                    value = settings.overlayLabel,
+                    onValueChange = { value ->
+                        viewModel.updateSettings { it.copy(overlayLabel = value.take(4).ifBlank { "存" }) }
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
                 )
             }
         }

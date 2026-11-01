@@ -30,7 +30,7 @@ class FloatingButtonView(context: Context) : FrameLayout(context) {
         background = bg
 
         val label = TextView(context).apply {
-            text = "存"
+            text = com.highlightrecorder.data.SettingsHolder.current.overlayLabel
             setTextColor(Color.WHITE)
             setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
             gravity = Gravity.CENTER

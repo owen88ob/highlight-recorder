@@ -9,6 +9,7 @@ import com.highlightrecorder.network.CommunityAccount
 import com.highlightrecorder.network.CommunityRepository
 import com.highlightrecorder.network.MyVideosRes
 import com.highlightrecorder.network.USERNAME_REGEX
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -35,10 +36,16 @@ class CommunityViewModel(app: Application) : AndroidViewModel(app) {
     var myVideosLoading = MutableStateFlow(false)
 
     fun refreshCaptcha() {
-        viewModelScope.launch {
-            when (val r = repo.getCaptcha()) {
-                is ApiResult.Ok -> captcha.value = r.value
-                is ApiResult.Err -> error.value = r.message
+        // 网络请求统一走 IO 调度器并兜住异常:进入账号页立即刷新图形码,
+        // 在主线程做同步网络调用会直接 NetworkOnMainThreadException 闪退
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                when (val r = repo.getCaptcha()) {
+                    is ApiResult.Ok -> captcha.value = r.value
+                    is ApiResult.Err -> error.value = r.message
+                }
+            } catch (t: Throwable) {
+                error.value = "加载验证码失败,请检查网络后重试"
             }
         }
     }
@@ -95,30 +102,35 @@ class CommunityViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun logout() {
-        viewModelScope.launch { repo.logout() }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { repo.logout() } }
     }
 
     fun setBaseUrl(url: String) {
-        viewModelScope.launch { repo.setBaseUrl(url) }
+        viewModelScope.launch(Dispatchers.IO) { runCatching { repo.setBaseUrl(url) } }
     }
 
     fun loadMyVideos(page: Int = 1) {
-        viewModelScope.launch {
-            myVideosLoading.value = true
-            when (val r = repo.myVideos(page)) {
-                is ApiResult.Ok -> {
-                    val old = if (page == 1) emptyList() else myVideos.value?.items.orEmpty()
-                    myVideos.value = r.value.copy(items = old + r.value.items)
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                myVideosLoading.value = true
+                when (val r = repo.myVideos(page)) {
+                    is ApiResult.Ok -> {
+                        val old = if (page == 1) emptyList() else myVideos.value?.items.orEmpty()
+                        myVideos.value = r.value.copy(items = old + r.value.items)
+                    }
+                    is ApiResult.Err -> error.value = r.message
                 }
-                is ApiResult.Err -> error.value = r.message
+            } catch (t: Throwable) {
+                error.value = "加载失败,请检查网络后重试"
+            } finally {
+                myVideosLoading.value = false
             }
-            myVideosLoading.value = false
         }
     }
 
     private fun submit(block: suspend () -> Unit) {
         if (submitting.value) return
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
             submitting.value = true
             error.value = null
             info.value = null

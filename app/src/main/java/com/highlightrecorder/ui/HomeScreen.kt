@@ -136,14 +136,22 @@ fun HomeScreen(
             Text("立即保存最近 $rewind 秒")
         }
 
+        val overlayOff = SettingsHolder.current.overlayDisabled
         Text(
-            "提示:录制中悬浮球会一直显示,单击悬浮球即可保存,无需回到本页。",
+            if (overlayOff) {
+                "提示:悬浮球已隐藏,请从通知栏「保存回放 / 停止」控制录制;悬浮球不会出现在录制的视频里。"
+            } else {
+                "提示:录制中悬浮球会一直显示,单击悬浮球即可保存,无需回到本页;悬浮球不会出现在录制的视频里。"
+            },
             style = MaterialTheme.typography.bodySmall,
         )
         Text(
-            "防杀提示:切到后台后,在最近任务页下滑本 App 卡片锁定后台;再长按桌面图标(或系统设置→应用管理)进入应用信息,把省电策略设为「无限制」,长时间录制更稳。",
+            "⚠ 不做这两步,录制可能 2 分钟内被系统杀掉:\n" +
+                "① 在最近任务页下滑本 App 卡片锁定后台;\n" +
+                "② 长按桌面图标 → 应用信息 → 省电策略 → 设为「无限制」。\n" +
+                "投影授权(Android 14+)随进程死亡失效,系统杀后无法自动恢复录制。",
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            color = MaterialTheme.colorScheme.error,
         )
 
         Spacer(Modifier.weight(1f))

@@ -55,6 +55,7 @@ fun AccountScreen(onBack: () -> Unit, onDone: () -> Unit) {
     val error by vm.error.collectAsState()
     val info by vm.info.collectAsState()
     val captcha by vm.captcha.collectAsState()
+    val account by vm.account.collectAsState()
 
     var isRegister by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
@@ -76,6 +77,26 @@ fun AccountScreen(onBack: () -> Unit, onDone: () -> Unit) {
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (account.loggedIn) {
+            Text("社区账号", style = MaterialTheme.typography.headlineSmall)
+            Card(modifier = Modifier.fillMaxWidth()) {
+                Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(account.username ?: "已登录", style = MaterialTheme.typography.titleMedium)
+                    Text(account.email ?: "", style = MaterialTheme.typography.bodySmall)
+                    Text("当前已登录,可上传高光到社区", style = MaterialTheme.typography.bodySmall)
+                }
+            }
+            OutlinedButton(
+                onClick = {
+                    vm.logout()
+                    onDone()
+                },
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text("退出登录") }
+            OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("返回") }
+            return@Column
+        }
+
         Text(if (isRegister) "注册社区账号" else "登录社区账号", style = MaterialTheme.typography.headlineSmall)
         Text("上传高光到社区需要账号;仅浏览不用登录", style = MaterialTheme.typography.bodySmall)
 

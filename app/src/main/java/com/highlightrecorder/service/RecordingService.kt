@@ -141,7 +141,15 @@ class RecordingService : Service() {
             ACTION_STOP -> stopRecording()
             ACTION_SAVE -> saveClip()
             ACTION_REFRESH_OVERLAY -> refreshOverlay()
-            else -> Log.w(TAG, "unknown action: ${intent?.action}")
+            else -> {
+                Log.w(TAG, "unknown action: ${intent?.action}")
+                // START_STICKY 重启后没有 MediaProjection 授权数据(Android 14+ 每次会话
+                // 需用户手动同意,系统不给补发),此时投影授权已随进程死亡失效。
+                // 与其空转让用户以为还在录,不如明确提示:录制已停止,需手动重开。
+                if (pipeline == null && intent == null) {
+                    updateNotification("录制已因系统清理而停止,请重新开始录制")
+                }
+            }
         }
         return START_STICKY
     }
@@ -257,6 +265,9 @@ class RecordingService : Service() {
         if (state.value == State.Saving) return
         state.value = State.Saving
 
+        // 录制画面采集时移出悬浮球:不能用 FLAG_SECURE(会留黑色遮挡)。
+        // 先把缓冲内已有内容取出,再隐藏悬浮球,让最近 N 秒里不出现悬浮球。
+        overlay?.hide()
         val (video, audio) = p.snapshot(settings.rewindSeconds * 1_000_000L)
         val audioFormat = p.audioFormat
 
@@ -286,7 +297,10 @@ class RecordingService : Service() {
                 Log.e(TAG, "save failed", t)
                 updateNotification("保存失败: ${t.message}")
             } finally {
-                if (pipeline != null) state.value = State.Recording
+                if (pipeline != null) {
+                    state.value = State.Recording
+                    showOverlay()
+                }
             }
         }
     }
@@ -431,5 +445,12 @@ class RecordingService : Service() {
         cleanup()
         scope.cancel()
         super.onDestroy()
+    }
+
+    /** 用户从最近任务划掉 App 时,前台服务也会被系统终止——录制随之结束。 */
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        FileLogger.log(TAG, "task removed by user, recording will stop")
+        updateNotification("App 已被划掉,录制已停止")
+        super.onTaskRemoved(rootIntent)
     }
 }

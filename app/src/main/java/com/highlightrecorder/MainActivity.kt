@@ -31,6 +31,7 @@ import com.highlightrecorder.ui.MainViewModel
 import com.highlightrecorder.ui.OnboardingScreen
 import com.highlightrecorder.ui.SettingsScreen
 import com.highlightrecorder.ui.TrashScreen
+import com.highlightrecorder.ui.VideoPlayerScreen
 import com.highlightrecorder.ui.community.AccountScreen
 import com.highlightrecorder.ui.community.MyVideosScreen
 import com.highlightrecorder.ui.community.UploadScreen
@@ -70,15 +71,16 @@ class MainActivity : ComponentActivity() {
                     }
                     // 待上传的本地视频(视频库点「上传到社区」带过来)
                     var uploadItem by remember { mutableStateOf<VideoItem?>(null) }
+                    var watchItem by remember { mutableStateOf<VideoItem?>(null) }
 
                     // 子页面的返回(含侧滑手势)统一回到上一级;主页/引导页返回走系统默认(退出)
                     BackHandler(
-                        enabled = route in setOf("settings", "library", "trash", "account", "myvideos", "upload"),
+                        enabled = route in setOf("settings", "library", "trash", "account", "myvideos", "upload", "watch"),
                     ) {
                         route = when (route) {
                             "trash" -> "library"
                             "account", "myvideos" -> "settings"
-                            "upload" -> "library"
+                            "upload", "watch" -> "library"
                             else -> "home"
                         }
                     }
@@ -109,7 +111,14 @@ class MainActivity : ComponentActivity() {
                     val requestProjection = {
                         val mpm = getSystemService(MediaProjectionManager::class.java)
                         val intent = if (Build.VERSION.SDK_INT >= 34) {
-                            mpm.createScreenCaptureIntent(MediaProjectionConfig.createConfigForDefaultDisplay())
+                            // Android 14+ 支持录制单个应用:在系统弹窗里选,不弹全屏授权
+                            // 这样录出的视频只包含目标应用,切到桌面/通知栏等内容不会入镜
+                            val config = if (vm.settings.value.captureSingleApp) {
+                                MediaProjectionConfig.createConfigForUserChoice()
+                            } else {
+                                MediaProjectionConfig.createConfigForDefaultDisplay()
+                            }
+                            mpm.createScreenCaptureIntent(config)
                         } else {
                             @Suppress("DEPRECATION")
                             mpm.createScreenCaptureIntent()
@@ -137,6 +146,10 @@ class MainActivity : ComponentActivity() {
                                 uploadItem = item
                                 route = "upload"
                             },
+                            onWatch = { item ->
+                                watchItem = item
+                                route = "watch"
+                            },
                         )
 
                         "account" -> AccountScreen(
@@ -154,6 +167,13 @@ class MainActivity : ComponentActivity() {
                                     route = "library"
                                 },
                             )
+                        } ?: run { route = "library" }
+
+                        "watch" -> watchItem?.let { item ->
+                            VideoPlayerScreen(item = item, onBack = {
+                                watchItem = null
+                                route = "library"
+                            })
                         } ?: run { route = "library" }
 
                         "trash" -> TrashScreen(onBack = { route = "library" })

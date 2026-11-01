@@ -27,6 +27,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -61,11 +63,17 @@ fun LibraryScreen(
     onBack: () -> Unit,
     onGoTrash: () -> Unit,
     onUpload: (VideoItem) -> Unit,
+    onWatch: (VideoItem) -> Unit,
 ) {
     val context = LocalContext.current
     val repo = remember { VideoRepository(context) }
+    val tagRepo = remember { com.highlightrecorder.data.TagRepository(context) }
     val scope = rememberCoroutineScope()
     var clips by remember { mutableStateOf<List<VideoItem>>(emptyList()) }
+    var selectedTag by remember { mutableStateOf<String?>(null) }
+    var tagInput by remember { mutableStateOf("") }
+    var tagsVersion by remember { mutableStateOf(0) }
+    var tagEditor by remember { mutableStateOf<VideoItem?>(null) }
     var loaded by remember { mutableStateOf(false) }
     var selected by remember { mutableStateOf<Set<Long>>(emptySet()) }
     var pendingTrash by remember { mutableStateOf<List<VideoItem>?>(null) }
@@ -82,6 +90,48 @@ fun LibraryScreen(
     }
 
     LaunchedEffect(Unit) { refresh() }
+
+    val allTags = clips.flatMap { tagRepo.tagsFor(it.id) }.toSortedSet()
+    val visibleClips = selectedTag?.let { tag -> clips.filter { tagRepo.tagsFor(it.id).contains(tag) } } ?: clips
+    val visibleIds = visibleClips.map { it.id }.toSet()
+
+    fun addTag() {
+        val item = tagEditor ?: return
+        val clean = tagInput.trim()
+        if (clean.isEmpty()) return
+        scope.launch {
+            tagRepo.addTag(item.id, clean)
+            tagInput = ""
+            tagsVersion++
+        }
+    }
+
+    tagEditor?.let { item ->
+        AlertDialog(
+            onDismissRequest = { tagEditor = null; tagInput = "" },
+            title = { Text("编辑标签") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(item.name, style = MaterialTheme.typography.bodySmall)
+                    if (tagRepo.tagsFor(item.id).isEmpty()) Text("暂无标签", style = MaterialTheme.typography.bodySmall)
+                    tagRepo.tagsFor(item.id).toSortedSet().forEach { tag ->
+                        TextButton(onClick = { scope.launch { tagRepo.removeTag(item.id, tag); tagsVersion++ } }) {
+                            Text("$tag  ×")
+                        }
+                    }
+                    OutlinedTextField(
+                        value = tagInput,
+                        onValueChange = { value -> tagInput = value.take(24) },
+                        label = { Text("新标签,如:五杀、排位、绝地翻盘") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = { addTag() }) { Text("添加标签") } },
+            dismissButton = { TextButton(onClick = { tagEditor = null; tagInput = "" }) { Text("完成") } },
+        )
+    }
 
     fun play(item: VideoItem) {
         val intent = Intent(Intent.ACTION_VIEW).apply {
@@ -174,16 +224,43 @@ fun LibraryScreen(
             }
         }
 
+        if (allTags.isNotEmpty() && !selectionMode) {
+            androidx.compose.foundation.lazy.LazyRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                item {
+                    FilterChip(
+                        selected = selectedTag == null,
+                        onClick = { selectedTag = null },
+                        label = { Text("全部") },
+                    )
+                }
+                allTags.forEach { tag ->
+                    item {
+                        FilterChip(
+                            selected = selectedTag == tag,
+                            onClick = { selectedTag = if (selectedTag == tag) null else tag },
+                            label = { Text(tag) },
+                        )
+                    }
+                }
+            }
+        }
+
         if (loaded && clips.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text("还没有高光视频,录制中点悬浮球保存一个吧")
+            }
+        } else if (visibleClips.isEmpty()) {
+            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                Text("没有带「$selectedTag」标签的视频")
             }
         } else {
             LazyColumn(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.weight(1f),
             ) {
-                items(clips, key = { it.id }) { item ->
+                items(visibleClips, key = { it.id }) { item ->
                     ClipRow(
                         item = item,
                         selectionMode = selectionMode,
@@ -200,6 +277,8 @@ fun LibraryScreen(
                         },
                         onShare = { share(listOf(item)) },
                         onUpload = { onUpload(item) },
+                        onWatch = { onWatch(item) },
+                        onEditTags = { tagEditor = item },
                         onDelete = { pendingTrash = listOf(item) },
                     )
                 }
@@ -220,6 +299,8 @@ private fun ClipRow(
     onLongClick: () -> Unit,
     onShare: () -> Unit,
     onUpload: () -> Unit,
+    onWatch: () -> Unit,
+    onEditTags: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -287,6 +368,8 @@ private fun ClipRow(
                 )
                 if (!selectionMode) {
                     Row {
+                        TextButton(onClick = onWatch) { Text("观看") }
+                        TextButton(onClick = onEditTags) { Text("标签") }
                         TextButton(onClick = onShare) { Text("分享") }
                         TextButton(onClick = onUpload) { Text("上传到社区") }
                         TextButton(onClick = onDelete) { Text("删除") }
