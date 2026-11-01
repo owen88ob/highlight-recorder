@@ -43,6 +43,8 @@ class OverlayManager(private val context: Context) {
 
     private var button: FloatingButtonView? = null
     private var lp: WindowManager.LayoutParams? = null
+    private var tapCount = 0
+    private var lastTapAt = 0L
 
     val isShowing: Boolean get() = button != null
 
@@ -143,7 +145,7 @@ class OverlayManager(private val context: Context) {
                     startY = params.y
                     dragging = false
                     longPressed = false
-                    handler.postDelayed(longPressRunnable, 500)
+                    if (tapCount == 0) handler.postDelayed(longPressRunnable, 500)
                     true
                 }
                 MotionEvent.ACTION_MOVE -> {
@@ -168,7 +170,7 @@ class OverlayManager(private val context: Context) {
                     if (ev.actionMasked == MotionEvent.ACTION_UP) {
                         when {
                             dragging -> snapToEdge(view, params)
-                            !longPressed -> onClick()
+                            !longPressed -> handleTap()
                         }
                     }
                     true
@@ -202,6 +204,38 @@ class OverlayManager(private val context: Context) {
             .putFloat(KEY_XF, if (screenW - view.width > 0) target.toFloat() / (screenW - view.width) else 0f)
             .putFloat(KEY_YF, if (screenH - view.height > 0) params.y.toFloat() / (screenH - view.height) else 0f)
             .apply()
+    }
+
+    private fun handleTap() {
+        val now = android.os.SystemClock.uptimeMillis()
+        tapCount = if (now - lastTapAt < 300) tapCount + 1 else 1
+        lastTapAt = now
+        if (tapCount == 1) {
+            handler.postDelayed({
+                if (tapCount == 1) performAction(SettingsHolder.current.overlayClickAction)
+                tapCount = 0
+            }, 300)
+        } else if (tapCount >= 2) {
+            performAction(SettingsHolder.current.overlayDoubleClickAction)
+            tapCount = 0
+        }
+    }
+
+    private fun performAction(action: com.highlightrecorder.data.OverlayAction) {
+        when (action) {
+            com.highlightrecorder.data.OverlayAction.SAVE -> onClick()
+            com.highlightrecorder.data.OverlayAction.OPEN_APP -> openApp()
+            com.highlightrecorder.data.OverlayAction.STOP_RECORDING -> onLongPress()
+            com.highlightrecorder.data.OverlayAction.START_RECORDING -> openApp()
+        }
+    }
+
+    private fun openApp() {
+        val launch = context.packageManager.getLaunchIntentForPackage(context.packageName)
+        if (launch != null) {
+            launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(launch)
+        }
     }
 
     private fun onClick() {

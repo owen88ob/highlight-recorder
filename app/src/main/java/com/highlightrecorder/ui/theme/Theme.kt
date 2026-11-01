@@ -31,14 +31,37 @@ private val DarkColors = darkColorScheme(
     onErrorContainer = Color(0xFFFFDAD6),
 )
 
-/** 应用主题:跟随系统深色模式。 */
+private data class Accent(val light: Color, val lightContainer: Color, val dark: Color, val darkContainer: Color)
+
+private val accents = mapOf(
+    "highlight_red" to Accent(Color(0xFFD32F2F), Color(0xFFFFDAD6), Color(0xFFFF6E60), Color(0xFF930006)),
+    "ocean_blue" to Accent(Color(0xFF1565C0), Color(0xFFD6E4FF), Color(0xFF90CAF9), Color(0xFF0D47A1)),
+    "forest_green" to Accent(Color(0xFF2E7D32), Color(0xFFD9F2DF), Color(0xFF81C784), Color(0xFF1B5E20)),
+    "violet" to Accent(Color(0xFF7B1FA2), Color(0xFFF1D6FA), Color(0xFFCE93D8), Color(0xFF6A1B9A)),
+    "amber" to Accent(Color(0xFF9A6200), Color(0xFFFFE5B4), Color(0xFFFFCC66), Color(0xFF805300)),
+)
+
+/** 应用主题:深浅色跟随系统,强调色由用户选择。 */
 @Composable
 fun HighlightRecorderTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    MaterialTheme(
-        colorScheme = if (darkTheme) DarkColors else LightColors,
-        content = content,
-    )
+    val accent = accents[com.highlightrecorder.data.SettingsHolder.current.themeColor] ?: accents.getValue("highlight_red")
+    val colors = if (darkTheme) {
+        DarkColors.copy(
+            primary = accent.dark,
+            primaryContainer = accent.darkContainer,
+            secondary = accent.dark,
+            errorContainer = accent.darkContainer,
+        )
+    } else {
+        LightColors.copy(
+            primary = accent.light,
+            primaryContainer = accent.lightContainer,
+            secondary = accent.light,
+            errorContainer = accent.lightContainer,
+        )
+    }
+    MaterialTheme(colorScheme = colors, content = content)
 }

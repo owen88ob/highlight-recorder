@@ -244,7 +244,7 @@ class CapturePipeline(
     private fun startAudio() {
         if (settings.audioSource == AudioSource.MUTE) return
         try {
-            val audio = AudioCaptureEncoder(settings.audioSource, projection)
+            val audio = AudioCaptureEncoder(settings.audioSource, projection, settings.audioOffsetMs)
             audio.listener = object : AudioCaptureEncoder.Listener {
                 override fun onPacket(packet: EncodedPacket) = audioBuffer.onPacket(packet)
 

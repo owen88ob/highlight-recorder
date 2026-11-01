@@ -20,6 +20,14 @@ data class RecordingSettings(
     val overlayDisabled: Boolean = false,
     /** 悬浮球中心文字,默认“存”,可自定义 */
     val overlayLabel: String = "存",
+    /** 单击/双击/长按手势,见 OverlayAction */
+    val overlayClickAction: OverlayAction = OverlayAction.SAVE,
+    val overlayDoubleClickAction: OverlayAction = OverlayAction.OPEN_APP,
+    val overlayLongPressAction: OverlayAction = OverlayAction.STOP_RECORDING,
+    /** 音频相对视频的偏移(毫秒),正数表示声音延后 */
+    val audioOffsetMs: Int = 0,
+    /** 主题配色:highlight_red / ocean_blue / forest_green / violet / amber */
+    val themeColor: String = "highlight_red",
     /** 录制范围:false=整个屏幕;true=录制单个应用(Android 14+,在系统弹窗里选)。 */
     val captureSingleApp: Boolean = false,
     /** 回收站自动清理天数。 */
@@ -27,6 +35,13 @@ data class RecordingSettings(
 )
 
 enum class AudioSource { INTERNAL, MIC, INTERNAL_AND_MIC, MUTE }
+
+enum class OverlayAction(val label: String) {
+    SAVE("保存回放"),
+    OPEN_APP("打开软件"),
+    STOP_RECORDING("停止录制"),
+    START_RECORDING("开始录制"),
+}
 
 /** 该音源是否需要麦克风权限/前台服务 microphone 类型。 */
 fun AudioSource.needsMic(): Boolean = this == AudioSource.MIC || this == AudioSource.INTERNAL_AND_MIC

@@ -18,12 +18,15 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Card
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -214,6 +217,50 @@ fun SettingsScreen(
             }
         }
 
+        // ---- 音画同步 ----
+        Section("音画同步") {
+            Text("偏移 ${settings.audioOffsetMs} ms(正数延后声音,负数提前声音)", style = MaterialTheme.typography.bodySmall)
+            Slider(
+                value = settings.audioOffsetMs.toFloat(),
+                onValueChange = { v -> viewModel.updateSettings { it.copy(audioOffsetMs = v.roundToInt()) } },
+                valueRange = -500f..500f,
+            )
+            Text("仅微调音频时间戳,不改变原始音源;下次开始录制时生效", style = MaterialTheme.typography.bodySmall)
+        }
+
+        // ---- 主题配色 ----
+        Section("主题配色") {
+            ChipRow(
+                options = listOf(
+                    "highlight_red" to "高光红",
+                    "ocean_blue" to "深海蓝",
+                    "forest_green" to "森林绿",
+                    "violet" to "紫罗兰",
+                    "amber" to "琥珀金",
+                ),
+                selected = settings.themeColor,
+            ) { v -> viewModel.updateSettings { it.copy(themeColor = v) } }
+        }
+
+        // ---- 悬浮窗手势 ----
+        Section("悬浮窗手势") {
+            GestureSetting(
+                title = "单击",
+                value = settings.overlayClickAction,
+                onChange = { action -> viewModel.updateSettings { it.copy(overlayClickAction = action) } },
+            )
+            GestureSetting(
+                title = "双击",
+                value = settings.overlayDoubleClickAction,
+                onChange = { action -> viewModel.updateSettings { it.copy(overlayDoubleClickAction = action) } },
+            )
+            GestureSetting(
+                title = "长按",
+                value = settings.overlayLongPressAction,
+                onChange = { action -> viewModel.updateSettings { it.copy(overlayLongPressAction = action) } },
+            )
+        }
+
         // ---- 悬浮窗 ----
         Section("悬浮窗外观") {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -399,6 +446,33 @@ private fun Section(title: String, content: @Composable () -> Unit) {
             Text(title, fontWeight = FontWeight.Bold)
             content()
         }
+    }
+}
+
+@Composable
+private fun GestureSetting(
+    title: String,
+    value: com.highlightrecorder.data.OverlayAction,
+    onChange: (com.highlightrecorder.data.OverlayAction) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text("$title:${value.label}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodySmall)
+        TextButton(onClick = { expanded = true }) { Text("更改") }
+    }
+    if (expanded) {
+        AlertDialog(
+            onDismissRequest = { expanded = false },
+            title = { Text("选择${title}动作") },
+            text = {
+                Column {
+                    com.highlightrecorder.data.OverlayAction.entries.forEach { action ->
+                        TextButton(onClick = { onChange(action); expanded = false }) { Text(action.label) }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { expanded = false }) { Text("取消") } },
+        )
     }
 }
 

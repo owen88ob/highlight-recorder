@@ -30,6 +30,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 class AudioCaptureEncoder(
     private val source: AudioSource,
     private val projection: MediaProjection?,
+    private val offsetMs: Int = 0,
 ) {
     companion object {
         private const val TAG = "AudioCaptureEncoder"
@@ -164,7 +165,9 @@ class AudioCaptureEncoder(
                                 pts = lastPtsUs + 1
                             }
                             lastPtsUs = pts
-                            codec.queueInputBuffer(inIdx, 0, bytes, pts, 0)
+                            // 用户可微调音画偏移:正值让声音延后,负值让声音提前。
+                            // 仅调整音频时间戳,不修改采样数据;保存时重定基仍保持单调。
+                            codec.queueInputBuffer(inIdx, 0, bytes, pts + offsetMs * 1000L, 0)
                         } else {
                             codec.queueInputBuffer(inIdx, 0, 0, baseUs, 0)
                         }
