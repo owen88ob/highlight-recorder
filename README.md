@@ -3,12 +3,12 @@
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B-green.svg)]()
 [![Version](https://img.shields.io/badge/Version-v1.3.0-red.svg)](https://github.com/owen88ob/highlight-recorder/releases/tag/v1.3.0)
-[![Website](https://img.shields.io/badge/Website-宣传页-orange.svg)](https://owen88ob.github.io/highlight-recorder/)
+[![Website](https://img.shields.io/badge/Website-官网-orange.svg)](https://hrec.top)
 
 Android「游戏高光回录」App,类似一加游戏相机:后台持续循环录制屏幕(环形缓冲),
 按下悬浮球立即把**按下前 N 秒**的画面保存为 MP4。
 
-> 宣传页:https://owen88ob.github.io/highlight-recorder/
+> 官网 / 宣传页:https://hrec.top · 社区:https://hrec.top/community
 
 ## 功能
 
@@ -47,7 +47,7 @@ SDK 路径在 `local.properties`(本仓库使用项目内 `.android-sdk/`,已在
 
 ## 社区功能(v1.3.0+)
 
-把本地高光上传到[高光回录社区站](https://hrec.top)(协议冻结稿:社区站仓库 `docs/03-App对接指南.md`)。
+把本地高光上传到[高光回录社区站](https://hrec.top/community)(协议冻结稿:社区站仓库 `docs/03-App对接指南.md`)。
 
 **配置**(上传前必做):
 
