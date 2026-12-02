@@ -2,6 +2,7 @@
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 [![Platform](https://img.shields.io/badge/Platform-Android%208.0%2B-green.svg)]()
+[![Version](https://img.shields.io/badge/Version-v1.3.0-red.svg)](https://github.com/owen88ob/highlight-recorder/releases/tag/v1.3.0)
 [![Website](https://img.shields.io/badge/Website-宣传页-orange.svg)](https://owen88ob.github.io/highlight-recorder/)
 
 Android「游戏高光回录」App,类似一加游戏相机:后台持续循环录制屏幕(环形缓冲),
@@ -17,11 +18,16 @@ Android「游戏高光回录」App,类似一加游戏相机:后台持续循环�
 - 悬浮球全局可用:单击 = 保存前 N 秒回放;长按 = 停止录制(未录制时拉起 App 开始)。
 - 环形回录:MediaProjection + VirtualDisplay → MediaCodec 硬件编码(H.264/H.265),
   按关键帧切 1 秒分片,只保留最近 N+2 秒,保存时从 IDR 边界拼接,无花屏。
+- **整局录制(v1.3.0)**:独立开始/结束整局,按关键帧自动封段、同格式无损合并;
+  跨屏幕旋转分卷恢复,强杀崩溃后自动合成已封段;可与循环回录并行,互不打断。
+- **护眼色彩补偿(v1.3.0)**:系统护眼开启时 GPU 通路做着色器逆增益补偿,成片不偏黄;
+  护眼关闭优先直连编码器输入。回录/整局画面全黑仅留声音的采样器冲突已根治。
 - 音频:内录(AudioPlaybackCapture,Android 10+)/ 麦克风 / **内录+麦克风实时混音**(PCM 相加截幅,单音轨输出)/ 静音;麦克风自动兼容单声道设备。
 - 设置:回退时长(15–300s)、分辨率(跟随屏幕/720p/1080p/2K/4K)、帧率(30/60/90/120fps)、
   码率(预设三档或自定义 1–60Mbps)、编码器、音频来源、悬浮窗外观。
 - 亮暗主题跟随系统;设置页内含作者赞助入口(爱发电)。
-- 视频库:缩略图、时长、大小,支持播放 / 分享 / 删除;长按进入多选,可全选、批量分享、批量删除。
+- 视频库:缩略图、时长、大小,名称/标签搜索,支持播放 / 分享 / 删除;长按进入多选,可全选、批量分享、批量删除;
+  删除先进回收站(默认 30 天自动清理,可恢复/彻底删除)。大图网格滚动性能优化。
 - 前台服务 + 常驻通知(通知栏可直接"保存回放 / 停止");
   低电量 / 低内存自动降码率,内存危急时暂停录制并在通知提示。
 - 性能优化:默认 720p 录制、编码器限速(`KEY_MAX_FPS_TO_ENCODER`)、
