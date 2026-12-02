@@ -41,13 +41,19 @@ private val accents = mapOf(
     "amber" to Accent(Color(0xFF9A6200), Color(0xFFFFE5B4), Color(0xFFFFCC66), Color(0xFF805300)),
 )
 
-/** 应用主题:深浅色跟随系统,强调色由用户选择。 */
+/** 应用主题:深浅色由用户选择(跟随系统/深色/浅色),强调色由配色决定。 */
 @Composable
 fun HighlightRecorderTheme(
-    darkTheme: Boolean = isSystemInDarkTheme(),
+    accentName: String = com.highlightrecorder.data.SettingsHolder.current.themeColor,
+    themeMode: String = com.highlightrecorder.data.SettingsHolder.current.themeMode,
     content: @Composable () -> Unit,
 ) {
-    val accent = accents[com.highlightrecorder.data.SettingsHolder.current.themeColor] ?: accents.getValue("highlight_red")
+    val darkTheme = when (com.highlightrecorder.data.ThemeMode.from(themeMode)) {
+        com.highlightrecorder.data.ThemeMode.DARK -> true
+        com.highlightrecorder.data.ThemeMode.LIGHT -> false
+        com.highlightrecorder.data.ThemeMode.SYSTEM -> isSystemInDarkTheme()
+    }
+    val accent = accents[accentName] ?: accents.getValue("highlight_red")
     val colors = if (darkTheme) {
         DarkColors.copy(
             primary = accent.dark,

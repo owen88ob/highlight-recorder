@@ -17,7 +17,12 @@ object FileLogger {
     private val fmt = SimpleDateFormat("MM-dd HH:mm:ss.SSS", Locale.US)
 
     fun init(context: Context) {
-        file = File(context.getExternalFilesDir(null), "highlight.log")
+        val external = context.getExternalFilesDir(null)
+        file = if (external != null && (external.isDirectory || external.mkdirs()) && external.canWrite()) {
+            File(external, "highlight.log")
+        } else {
+            File(File(context.filesDir, "diagnostics"), "highlight.log").also { it.parentFile?.mkdirs() }
+        }
     }
 
     @Synchronized

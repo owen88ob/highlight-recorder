@@ -109,6 +109,20 @@ fun OnboardingScreen(
             }
         }
 
+        if (perms.backgroundStartSupported) {
+            PermissionCard(
+                title = "6. 后台弹出界面(建议·小米/澎湃OS)",
+                why = "用于在游戏上方弹窗点击「保存并回软件」时直接拉起视频库（请在「其他权限 → 后台弹出界面」中允许）。",
+                granted = perms.backgroundStart,
+            ) {
+                runCatching {
+                    context.startActivity(PermissionHelper.backgroundStartSettingsIntent(context))
+                }.onFailure {
+                    context.startActivity(PermissionHelper.appSettingsIntent(context))
+                }
+            }
+        }
+
         Spacer(Modifier.height(8.dp))
 
         Button(

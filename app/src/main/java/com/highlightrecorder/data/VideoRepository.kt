@@ -22,7 +22,12 @@ data class VideoItem(
     val trashedAtMs: Long = 0L,
     /** 仅 API 26-28 使用的磁盘路径。 */
     val filePath: String? = null,
-)
+    /** 素材箱身份；相册历史项沿用 MediaStore ID 转字符串。 */
+    val sourceKey: String = id.toString(),
+    val source: Source = Source.ALBUM,
+) {
+    enum class Source { ALBUM, MATERIAL }
+}
 
 /**
  * 已保存高光视频的查询、回收站(软删除)与永久删除。
@@ -38,6 +43,15 @@ class VideoRepository(private val context: Context) {
     }
 
     private val trashMeta = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private val materialStore = MaterialStore.get(context)
+
+    fun contentUri(item: VideoItem): Uri {
+        if (item.source != VideoItem.Source.MATERIAL) return item.uri
+        return androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", java.io.File(item.filePath ?: item.uri.path ?: return item.uri))
+    }
+
+    suspend fun exportToAlbum(item: VideoItem): VideoItem? =
+        if (item.source == VideoItem.Source.MATERIAL) materialStore.exportToAlbum(item) else item
 
     private val projection = arrayOf(
         MediaStore.Video.Media._ID,
@@ -54,12 +68,13 @@ class VideoRepository(private val context: Context) {
         val selection: String?
         val args: Array<String>?
         if (Build.VERSION.SDK_INT >= 29) {
-            selection = "${MediaStore.Video.Media.RELATIVE_PATH} LIKE ?"
+            selection = "(${MediaStore.Video.Media.RELATIVE_PATH} LIKE ? OR ${MediaStore.Video.Media.RELATIVE_PATH} LIKE ?)"
+            // MediaStore reports both "Movies/..." and an OEM variant with a leading slash.
             args = if (trash) {
-                arrayOf("%/$TRASH_DIR/%")
+                arrayOf("$TRASH_DIR/%", "%/$TRASH_DIR/%")
             } else {
                 // 回收站是子目录,SQL 会一并命中,靠下方内存过滤排除
-                arrayOf("%/$MAIN_DIR/%")
+                arrayOf("$MAIN_DIR/%", "%/$MAIN_DIR/%")
             }
         } else {
             selection = "${MediaStore.Video.Media.DATA} LIKE ?"
@@ -98,18 +113,61 @@ class VideoRepository(private val context: Context) {
                 )
             }
         }
-        out
+        // An exported album row is a copy of its private source, not a second library item.
+        val albumItems = out.filterNot { materialStore.hasExport(it.uri) }
+        val privateItems = materialStore.list(trash)
+        (albumItems + privateItems).sortedByDescending { it.dateAddedSec }
+    }
+
+    /** 重命名视频显示名称(支持素材箱与系统相册)。 */
+    suspend fun rename(item: VideoItem, newName: String): Boolean = withContext(Dispatchers.IO) {
+        val clean = newName.trim().ifBlank { return@withContext false }
+        if (item.source == VideoItem.Source.MATERIAL) {
+            materialStore.rename(item, clean)
+        } else {
+            val fullName = if (clean.endsWith(".mp4", ignoreCase = true)) clean else "$clean.mp4"
+            val values = ContentValues().apply {
+                put(MediaStore.Video.Media.DISPLAY_NAME, fullName)
+            }
+            val updated = runCatching {
+                context.contentResolver.update(item.uri, values, null, null) > 0
+            }.getOrDefault(false)
+            if (!updated && Build.VERSION.SDK_INT < 29) {
+                val src = item.filePath?.let { File(it) }
+                if (src != null && src.isFile) {
+                    val dest = File(src.parentFile, fullName)
+                    if (src.renameTo(dest)) {
+                        context.contentResolver.delete(item.uri, null, null)
+                        return@withContext true
+                    }
+                }
+            }
+            updated
+        }
     }
 
     /** 移入回收站(软删除)。 */
-    suspend fun moveToTrash(item: VideoItem): Boolean = move(item, toTrash = true)
+    suspend fun moveToTrash(item: VideoItem): Boolean =
+        if (item.source == VideoItem.Source.MATERIAL) {
+            // 素材索引每次变更都全量落盘(含 fsync),批量删除时不能在主线程逐项执行,与 move() 对齐切 IO
+            withContext(Dispatchers.IO) { materialStore.removeToTrash(item) }
+        } else {
+            move(item, toTrash = true)
+        }
 
     /** 从回收站恢复。 */
-    suspend fun restore(item: VideoItem): Boolean = move(item, toTrash = false)
+    suspend fun restore(item: VideoItem): Boolean =
+        if (item.source == VideoItem.Source.MATERIAL) {
+            withContext(Dispatchers.IO) { materialStore.restore(item) }
+        } else {
+            move(item, toTrash = false)
+        }
 
     /** 永久删除(回收站内)。 */
     suspend fun delete(item: VideoItem): Boolean = withContext(Dispatchers.IO) {
-        val ok = context.contentResolver.delete(item.uri, null, null) > 0
+        val ok = if (item.source == VideoItem.Source.MATERIAL) {
+            materialStore.deletePermanently(item)
+        } else context.contentResolver.delete(item.uri, null, null) > 0
         if (ok) trashMeta.edit().remove(metaKey(item.id)).apply()
         ok
     }
@@ -126,6 +184,11 @@ class VideoRepository(private val context: Context) {
             }
         }
         return count
+    }
+
+    /** 清理素材箱中超过 [days] 天且未导出到相册的素材。 */
+    suspend fun purgeUnexportedMaterial(days: Int): Int {
+        return materialStore.purgeUnexportedExpired(days)
     }
 
     private suspend fun move(item: VideoItem, toTrash: Boolean): Boolean =

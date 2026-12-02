@@ -49,13 +49,19 @@ import kotlinx.coroutines.withContext
  * 注册成功/登录成功后 onDone(回上一页)。
  */
 @Composable
-fun AccountScreen(onBack: () -> Unit, onDone: () -> Unit) {
+fun AccountScreen(
+    onBack: () -> Unit,
+    onDone: () -> Unit,
+    onLoggedOut: () -> Unit = onBack,
+    onMessages: () -> Unit = {},
+) {
     val vm: CommunityViewModel = viewModel()
     val submitting by vm.submitting.collectAsState()
     val error by vm.error.collectAsState()
     val info by vm.info.collectAsState()
     val captcha by vm.captcha.collectAsState()
     val account by vm.account.collectAsState()
+    val loggingOut by vm.loggingOut.collectAsState()
 
     var isRegister by remember { mutableStateOf(false) }
     var email by remember { mutableStateOf("") }
@@ -77,6 +83,10 @@ fun AccountScreen(onBack: () -> Unit, onDone: () -> Unit) {
             .padding(20.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
+        if (!account.hydrated) {
+            Text("正在读取账号…")
+            return@Column
+        }
         if (account.loggedIn) {
             Text("社区账号", style = MaterialTheme.typography.headlineSmall)
             Card(modifier = Modifier.fillMaxWidth()) {
@@ -87,12 +97,12 @@ fun AccountScreen(onBack: () -> Unit, onDone: () -> Unit) {
                 }
             }
             OutlinedButton(
-                onClick = {
-                    vm.logout()
-                    onDone()
-                },
+                onClick = { vm.requestLogout(onLoggedOut) },
+                enabled = !loggingOut,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text("退出登录") }
+            TextButton(onClick = onDone, enabled = !loggingOut, modifier = Modifier.fillMaxWidth()) { Text("我的视频") }
+            OutlinedButton(onClick = onMessages, modifier = Modifier.fillMaxWidth()) { Text("站内消息") }
             OutlinedButton(onClick = onBack, modifier = Modifier.fillMaxWidth()) { Text("返回") }
             return@Column
         }

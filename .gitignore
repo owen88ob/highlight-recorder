@@ -12,3 +12,10 @@
 .android-sdk/
 .tools/
 dist/
+
+# 本地工具状态与内部文档(含敏感信息,不公开发布)
+.mimosa/
+.zcode/
+docs/session-timeline.md
+docs/project-progress.html
+docs/promo-video-prompt-90s.md

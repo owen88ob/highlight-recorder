@@ -1,8 +1,10 @@
 package com.highlightrecorder.network
 
 import android.content.Context
+import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -11,22 +13,25 @@ import kotlinx.coroutines.flow.map
 
 private val Context.communityStore by preferencesDataStore(name = "community")
 
-/** 社区账号快照(未登录时 userId 为 null)。 */
+/** hydrated=false 只用于首次水合前,避免已登录用户被误送登录页。 */
 data class CommunityAccount(
     val userId: Int?,
     val username: String?,
     val email: String?,
+    val hydrated: Boolean = true,
+    val generation: Long = 0,
 ) {
     val loggedIn: Boolean get() = userId != null
 }
 
-/**
- * 社区相关的本地持久化(DataStore,独立于录制设置):
- * 服务器地址(调试用)、JWT 双 token、账号快照。
- * access 2h / refresh 30d(轮换制),本地只留最新一对(docs/03 §0)。
- */
-class CommunityStore(private val context: Context) {
+internal data class CommunitySession(
+    val generation: Long,
+    val userId: Int?,
+    val accessToken: String?,
+    val refreshToken: String?,
+)
 
+class CommunityStore(private val context: Context) {
     private object Keys {
         val BASE_URL = stringPreferencesKey("server_base_url")
         val ACCESS = stringPreferencesKey("access_token")
@@ -34,25 +39,20 @@ class CommunityStore(private val context: Context) {
         val USER_ID = intPreferencesKey("user_id")
         val USERNAME = stringPreferencesKey("username")
         val EMAIL = stringPreferencesKey("email")
+        val GENERATION = longPreferencesKey("session_generation")
     }
 
-    companion object {
-        /** 正式服务器;备案前联调在设置页(debug 构建)改成局域网地址 */
-        const val DEFAULT_BASE_URL = "https://hrec.top"
-    }
+    companion object { const val DEFAULT_BASE_URL = "https://hrec.top" }
 
     val account: Flow<CommunityAccount> = context.communityStore.data.map { p ->
-        val uid = p[Keys.USER_ID]
         CommunityAccount(
-            userId = if (uid != null && uid > 0) uid else null,
-            username = p[Keys.USERNAME],
-            email = p[Keys.EMAIL],
+            userId = p[Keys.USER_ID]?.takeIf { it > 0 }, username = p[Keys.USERNAME], email = p[Keys.EMAIL],
+            generation = p[Keys.GENERATION] ?: 0,
         )
     }
 
-    suspend fun baseUrl(): String =
-        context.communityStore.data.first()[Keys.BASE_URL]?.trim()?.ifEmpty { null }
-            ?: DEFAULT_BASE_URL
+    suspend fun baseUrl(): String = context.communityStore.data.first()[Keys.BASE_URL]
+        ?.trim()?.ifEmpty { null } ?: DEFAULT_BASE_URL
 
     val baseUrlFlow: Flow<String> = context.communityStore.data.map {
         it[Keys.BASE_URL]?.trim()?.ifEmpty { null } ?: DEFAULT_BASE_URL
@@ -62,27 +62,46 @@ class CommunityStore(private val context: Context) {
         context.communityStore.edit { it[Keys.BASE_URL] = url.trim().trimEnd('/') }
     }
 
-    suspend fun accessToken(): String? = context.communityStore.data.first()[Keys.ACCESS]
-    suspend fun refreshToken(): String? = context.communityStore.data.first()[Keys.REFRESH]
+    internal suspend fun session(): CommunitySession = context.communityStore.data.first().asSession()
+    suspend fun accessToken(): String? = session().accessToken
+    suspend fun refreshToken(): String? = session().refreshToken
 
-    /** 登录/刷新成功后保存新 token 对与账号快照 */
-    suspend fun saveSession(token: TokenRes) {
+    /** 比较后保存:过期的登录/refresh 响应不能复活旧账号或覆盖新账号。 */
+    internal suspend fun saveSession(token: TokenRes, expected: CommunitySession, refreshing: Boolean = false): Boolean {
+        var saved = false
         context.communityStore.edit { p ->
+            val current = p.asSession()
+            if (current.generation != expected.generation || current.userId != expected.userId ||
+                (refreshing && current.refreshToken != expected.refreshToken)) return@edit
             p[Keys.ACCESS] = token.accessToken
             p[Keys.REFRESH] = token.refreshToken
             p[Keys.USER_ID] = token.user.id
             p[Keys.USERNAME] = token.user.username
-            token.user.email?.let { p[Keys.EMAIL] = it }
+            if (token.user.email == null) p.remove(Keys.EMAIL) else p[Keys.EMAIL] = token.user.email
+            p[Keys.GENERATION] = if (refreshing) expected.generation else expected.generation + 1
+            saved = true
         }
+        return saved
     }
 
-    suspend fun clearSession() {
+    internal suspend fun clearSession(expectedGeneration: Long): Boolean {
+        var cleared = false
         context.communityStore.edit { p ->
+            if ((p[Keys.GENERATION] ?: 0) != expectedGeneration) return@edit
             p.remove(Keys.ACCESS)
             p.remove(Keys.REFRESH)
             p.remove(Keys.USER_ID)
             p.remove(Keys.USERNAME)
             p.remove(Keys.EMAIL)
+            p[Keys.GENERATION] = expectedGeneration + 1
+            cleared = true
         }
+        return cleared
     }
+
+    private fun Preferences.asSession() = CommunitySession(
+        generation = this[Keys.GENERATION] ?: 0,
+        userId = this[Keys.USER_ID]?.takeIf { it > 0 },
+        accessToken = this[Keys.ACCESS], refreshToken = this[Keys.REFRESH],
+    )
 }

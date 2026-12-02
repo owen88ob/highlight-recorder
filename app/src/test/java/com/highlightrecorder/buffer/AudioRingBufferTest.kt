@@ -1,6 +1,8 @@
 package com.highlightrecorder.buffer
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -21,6 +23,24 @@ class AudioRingBufferTest {
         feed(buf, seconds = 10)
         // 10s @ ~21.3ms/帧 ≈ 469 帧;保留 3s 应 ≈ 141 帧
         assertTrue("帧数 ${buf.packetCount}", buf.packetCount in 100..200)
+    }
+
+    @Test
+    fun `视频闭区间裁音频快照并冻结引用列表`() {
+        val buf = AudioRingBuffer(capacityUs = 10_000_000)
+        val packets = listOf(999_999L, 1_000_000L, 1_021_333L, 1_042_666L).map {
+            EncodedPacket(byteArrayOf(1), it, durationUs = 21_333L)
+        }
+        packets.forEach(buf::onPacket)
+        val snap = buf.snapshot(1_000_000, 1_021_333)
+        assertEquals(listOf(1_000_000L, 1_021_333L), snap.map { it.ptsUs })
+        assertSame(packets[1].data, snap.first().data)
+        buf.onPacket(EncodedPacket(byteArrayOf(2), 1_064_000))
+        buf.clear()
+        assertEquals(2, snap.size)
+        assertThrows(UnsupportedOperationException::class.java) {
+            (snap as MutableList<EncodedPacket>).clear()
+        }
     }
 
     @Test

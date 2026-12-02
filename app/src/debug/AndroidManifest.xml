@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug-only diagnostic reference activity; never merged into release builds. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <application>
+        <activity android:name=".DebugExportProbeActivity" android:exported="true" />
+        <activity android:name=".DebugMaterialProbeActivity" android:exported="true" />
+        <activity android:name=".DebugAutoPurgeProbeActivity" android:exported="true" />
+        <activity android:name=".DebugImportActivity" android:exported="true" />
+        <activity android:name=".DebugSegmentProbeActivity" android:exported="true" />
+        <activity android:name=".DebugStartupProbeActivity" android:exported="true" />
+        <activity android:name=".DebugProjectionReplacementActivity" android:exported="true" />
+        <service android:name=".DebugProjectionReplacementService" android:exported="false" android:foregroundServiceType="mediaProjection" />
+        <activity
+            android:name=".DebugSyncActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.Material.NoActionBar.Fullscreen" />
+    </application>
+</manifest>

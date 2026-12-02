@@ -9,65 +9,78 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
+import com.highlightrecorder.network.CommunityRepository
+import com.highlightrecorder.network.SessionOwner
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 import java.util.concurrent.TimeUnit
 
-/**
- * 上传调度(管什么:把 MediaStore 视频拷贝到缓存 + 排队 UploadWorker)。
- * 同一本地视频用固定 workName(community-upload-{mediaStoreId})保证:
- * 重复点击只留一个任务;中断后重跑接上断点续传记录(见 OssUploader)。
- */
+/** 同一源文件先检查活动任务,然后在锁内准备独立缓存并提交不可变选项。 */
 object UploadScheduler {
+    private val enqueueMutex = Mutex()
 
-    /** 拷贝 MediaStore 内容到缓存并排队上传,返回 workName(UI 用它观察进度) */
+    fun workName(mediaStoreId: Long, owner: SessionOwner) = uploadWorkName(mediaStoreId, owner)
+
+    suspend fun activeWorkName(context: Context, mediaStoreId: Long, owner: SessionOwner): String? = withContext(Dispatchers.IO) {
+        val name = workName(mediaStoreId, owner)
+        name.takeIf {
+            WorkManager.getInstance(context).getWorkInfosForUniqueWork(name).get().any { !it.state.isFinished }
+        }
+    }
+
     suspend fun enqueue(
         context: Context,
         mediaStoreId: Long,
         source: Uri,
-        fileName: String,
-        title: String,
-        description: String,
-        sizeBytes: Long,
-        width: Int = 0,
-        height: Int = 0,
-        fps: Double = 0.0,
-        coverTimeSec: Double = -1.0,
-    ): String = withContext(Dispatchers.IO) {
-        // OSS SDK 需要文件路径;MediaStore uri 先流式拷到缓存(断点记录也按此文件)
-        val cacheFile = File(context.cacheDir, "upload-pending/$fileName").apply {
-            parentFile?.mkdirs()
+        snapshot: UploadTaskSnapshot,
+    ): String {
+        // 在第一次挂起前复制标签,之后页面编辑或调用方修改原列表都不影响任务。
+        val frozen = snapshot.copy(
+            options = snapshot.options.forSource(snapshot.source),
+            tags = normalizeUploadTags(snapshot.tags),
+        )
+        return withContext(Dispatchers.IO) {
+            enqueueMutex.withLock {
+                val workManager = WorkManager.getInstance(context)
+                val owner = frozen.owner ?: error("上传任务缺少账号归属,请重新发起")
+                val repo = CommunityRepository(context)
+                check(repo.matchesOwner(owner)) { "上传账号已退出或切换,请重新发起" }
+                val name = workName(mediaStoreId, owner)
+                // KEEP 只阻止新 WorkRequest,无法保护之前拷贝的缓存;检查必须在拷贝之前。
+                if (workManager.getWorkInfosForUniqueWork(name).get().any { !it.state.isFinished }) {
+                    return@withLock name
+                }
+                val cacheName = "${owner.userId}-${owner.generation}-$mediaStoreId-${UUID.randomUUID()}.mp4"
+                val cacheFile = File(context.cacheDir, "upload-pending/$cacheName")
+                cacheFile.parentFile?.mkdirs()
+                var enqueued = false
+                try {
+                    val input = context.contentResolver.openInputStream(source)
+                        ?: error("无法读取源视频,请返回视频库重试")
+                    input.use { stream -> cacheFile.outputStream().use { stream.copyTo(it) } }
+                    check(repo.matchesOwner(owner)) { "上传账号已退出或切换,请重新发起" }
+                    val request = OneTimeWorkRequestBuilder<UploadWorker>()
+                        .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                        .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
+                        .setInputData(
+                            Data.Builder()
+                                .putString(UploadWorker.KEY_SNAPSHOT, frozen.encode())
+                                .putString(UploadWorker.KEY_CACHE_FILE, cacheName)
+                                .build(),
+                        )
+                        .build()
+                    workManager.enqueueUniqueWork(name, ExistingWorkPolicy.KEEP, request).result.get()
+                    enqueued = true
+                    name
+                } finally {
+                    if (!enqueued) cacheFile.delete()
+                }
+            }
         }
-        context.contentResolver.openInputStream(source)!!.use { input ->
-            cacheFile.outputStream().use { output -> input.copyTo(output) }
-        }
-
-        val workName = "${UploadWorker.UNIQUE_PREFIX}$mediaStoreId"
-        val request = OneTimeWorkRequestBuilder<UploadWorker>()
-            .setConstraints(
-                Constraints.Builder()
-                    .setRequiredNetworkType(NetworkType.CONNECTED)
-                    .build(),
-            )
-            .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
-            .setInputData(
-                Data.Builder()
-                    .putString(UploadWorker.KEY_TITLE, title)
-                    .putString(UploadWorker.KEY_DESCRIPTION, description)
-                    .putString(UploadWorker.KEY_FILE_NAME, fileName)
-                    .putLong(UploadWorker.KEY_SIZE, sizeBytes)
-                    .putInt(UploadWorker.KEY_WIDTH, width)
-                    .putInt(UploadWorker.KEY_HEIGHT, height)
-                    .putDouble(UploadWorker.KEY_FPS, fps)
-                    .putDouble(UploadWorker.KEY_COVER_TIME, coverTimeSec)
-                    .build(),
-            )
-            .build()
-
-        WorkManager.getInstance(context)
-            .enqueueUniqueWork(workName, ExistingWorkPolicy.KEEP, request)
-        workName
     }
 
     fun observe(context: Context, workName: String) =

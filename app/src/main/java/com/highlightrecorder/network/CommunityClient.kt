@@ -1,6 +1,8 @@
 package com.highlightrecorder.network
 
 import android.content.Context
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.encodeToString
@@ -27,7 +29,7 @@ class CommunityClient(context: Context) {
     private val store = CommunityStore(appContext)
     private val refreshMutex = Mutex() // 并发 401 只刷一次(docs/03:轮换制,旧 refresh 立即失效)
 
-    val json = Json { ignoreUnknownKeys = true }
+    val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     val storeAccess: CommunityStore get() = store
 
     private val client = OkHttpClient.Builder()
@@ -48,28 +50,37 @@ class CommunityClient(context: Context) {
         path: String,
         jsonBody: String? = null,
         auth: Boolean = true,
-    ): ApiResult<String> {
-        val response = doRequest(method, path, jsonBody, auth)
-        // 401 → 静默 refresh 一次再重放(auth 接口本身除外,防死循环)
+        expectedOwner: SessionOwner? = null,
+    ): ApiResult<String> = withContext(Dispatchers.IO) {
+        val session = store.session()
+        if (expectedOwner != null && !expectedOwner.matches(session.userId, session.generation)) {
+            return@withContext ApiResult.Err("上传账号已退出或切换,请重新发起上传", 401)
+        }
+        val baseUrl = store.baseUrl()
+        val response = doRequest(method, path, jsonBody, if (auth) session.accessToken else null, baseUrl)
+        if (auth && !sameSession(session, store.session())) {
+            return@withContext ApiResult.Err("账号已切换,请重试")
+        }
         if (response is ApiResult.Err && response.status == 401 && auth && !path.startsWith("/auth/")) {
-            if (tryRefresh()) {
-                return doRequest(method, path, jsonBody, auth)
+            if (tryRefresh(session, baseUrl)) {
+                val current = store.session()
+                if (!sameSession(session, current)) return@withContext ApiResult.Err("账号已切换,请重试")
+                return@withContext doRequest(method, path, jsonBody, current.accessToken, baseUrl)
             }
         }
-        return response
+        response
     }
 
     private suspend fun doRequest(
         method: String,
         path: String,
         jsonBody: String?,
-        auth: Boolean,
+        accessToken: String?,
+        baseUrl: String,
     ): ApiResult<String> {
-        val url = "${store.baseUrl()}$API_PREFIX$path"
+        val url = "$baseUrl$API_PREFIX$path"
         val builder = Request.Builder().url(url)
-        if (auth) {
-            store.accessToken()?.let { builder.header("Authorization", "Bearer $it") }
-        }
+        accessToken?.let { builder.header("Authorization", "Bearer $it") }
         when (method.uppercase()) {
             "GET" -> builder.get()
             "POST" -> builder.post((jsonBody ?: "").toRequestBody(JSON_MEDIA))
@@ -92,22 +103,25 @@ class CommunityClient(context: Context) {
     }
 
     /** refresh 换新对并保存;失败(含 refresh 也失效)清空本地登录态,强制重新登录 */
-    private suspend fun tryRefresh(): Boolean = refreshMutex.withLock {
-        val refresh = store.refreshToken() ?: return@withLock false
-        val result = doRequest("POST", "/auth/refresh", json.encodeToString(RefreshReq(refresh)), auth = false)
-        return@withLock when (result) {
+    private suspend fun tryRefresh(expected: CommunitySession, baseUrl: String): Boolean = refreshMutex.withLock {
+        val current = store.session()
+        if (!sameSession(expected, current)) return@withLock false
+        if (current.accessToken != expected.accessToken) return@withLock true
+        val refresh = current.refreshToken ?: return@withLock false
+        when (val result = doRequest("POST", "/auth/refresh", json.encodeToString(RefreshReq(refresh)), null, baseUrl)) {
             is ApiResult.Ok -> {
-                runCatching { json.decodeFromString<TokenRes>(result.value) }
-                    .onSuccess { store.saveSession(it) }
-                    .isSuccess
+                val token = runCatching { json.decodeFromString<TokenRes>(result.value) }.getOrNull()
+                token != null && store.saveSession(token, current, refreshing = true)
             }
             is ApiResult.Err -> {
-                // refresh 也失效(401)→ 会话终结;其它错误(网络)保留本地态下次再试
-                if (result.status == 401) store.clearSession()
+                if (result.status == 401) store.clearSession(current.generation)
                 false
             }
         }
     }
+
+    private fun sameSession(a: CommunitySession, b: CommunitySession) =
+        a.generation == b.generation && a.userId == b.userId
 
     companion object {
         /** 服务端统一错误结构 {statusCode, message(中文), ...} → 取 message;兜底本地文案 */
@@ -121,6 +135,7 @@ class CommunityClient(context: Context) {
                 401 -> "登录状态已失效,请重新登录"
                 403 -> "没有权限执行此操作"
                 404 -> "内容不存在或已删除"
+                409 -> "视频仍在后台处理中,请稍后重试"
                 429 -> "操作太频繁,请稍后再试"
                 in 500..599 -> "服务器开小差了,请稍后再试"
                 else -> "请求失败(HTTP $status)"

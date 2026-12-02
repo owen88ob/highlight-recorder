@@ -1,6 +1,7 @@
 package com.highlightrecorder.buffer
 
 import java.util.ArrayDeque
+import java.util.Collections
 
 /**
  * 音频(AAC)环形缓冲:AAC 帧互相独立可解码,按帧逐出即可,
@@ -30,9 +31,13 @@ class AudioRingBuffer(
         }
     }
 
-    /** 取 pts >= [fromPtsUs] 的音频帧(升序)。 */
-    fun snapshot(fromPtsUs: Long): List<EncodedPacket> = synchronized(lock) {
-        packets.filter { it.ptsUs >= fromPtsUs }
+    /**
+     * 按视频边界保留完整 AAC 包,PTS 位于闭区间 [fromPtsUs, cutoffPtsUs]。
+     * 不切割 AAC payload;头部空隙/尾部采样越界最多为一个 AAC 包时长。
+     */
+    @JvmOverloads
+    fun snapshot(fromPtsUs: Long, cutoffPtsUs: Long = Long.MAX_VALUE): List<EncodedPacket> = synchronized(lock) {
+        Collections.unmodifiableList(packets.filter { it.ptsUs >= fromPtsUs && it.ptsUs <= cutoffPtsUs })
     }
 
     fun clear() = synchronized(lock) {

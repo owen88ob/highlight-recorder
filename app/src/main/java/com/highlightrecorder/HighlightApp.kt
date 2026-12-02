@@ -7,6 +7,27 @@ class HighlightApp : Application() {
     override fun onCreate() {
         super.onCreate()
         FileLogger.init(this)
+        runCatching { com.highlightrecorder.data.MaterialStore.get(this) }
+            .onFailure { FileLogger.log("MaterialStore", "startup recovery requires attention", it) }
+        Thread {
+            val repository = com.highlightrecorder.data.FullGameRepository(this)
+            runCatching { repository.cleanupDiscarded() }
+            repository.recoverable(includePendingConfirmation = false).forEach { record ->
+                runCatching {
+                    kotlinx.coroutines.runBlocking { repository.publish(record) }
+                }.onFailure {
+                    FileLogger.log("HighlightApp", "startup recovery failed for session ${record.id}", it)
+                }
+            }
+            // 旧版本的“双击=打开软件”默认值需要落盘迁移为保存，避免每次启动重复换算。
+            runCatching {
+                kotlinx.coroutines.runBlocking {
+                    com.highlightrecorder.data.SettingsRepository(this@HighlightApp).migrateLegacyDefaults()
+                }
+            }.onFailure {
+                FileLogger.log("Settings", "double-click migration write failed", it)
+            }
+        }.start()
         installCrashLogger()
     }
 

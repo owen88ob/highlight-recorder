@@ -1,6 +1,11 @@
 package com.highlightrecorder.ui.community
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -18,18 +23,23 @@ import androidx.lifecycle.viewmodel.compose.viewModel
  * 独立成 composable,设置页直接嵌入(见 SettingsScreen)。
  */
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 fun CommunityAccountSection(onGoAccount: () -> Unit, onGoMyVideos: () -> Unit) {
     val vm: CommunityViewModel = viewModel()
     val account by vm.account.collectAsState()
+    val busy by vm.loggingOut.collectAsState()
 
-    if (account.loggedIn) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(account.username ?: "", fontWeight = FontWeight.Bold)
-                Text("已登录社区", style = MaterialTheme.typography.bodySmall)
+    if (!account.hydrated) {
+        Text("正在读取账号…", style = MaterialTheme.typography.bodySmall)
+    } else if (account.loggedIn) {
+        Column {
+            Text(account.username ?: "", fontWeight = FontWeight.Bold)
+            Text("已登录社区", style = MaterialTheme.typography.bodySmall)
+            FlowRow(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(onClick = onGoAccount, enabled = !busy) { Text("账号信息") }
+                TextButton(onClick = onGoMyVideos, enabled = !busy) { Text("我的视频") }
+                TextButton(onClick = { vm.requestLogout(onGoAccount) }, enabled = !busy) { Text("退出登录") }
             }
-            TextButton(onClick = onGoMyVideos) { Text("我的社区视频") }
-            TextButton(onClick = { vm.logout() }) { Text("登出") }
         }
     } else {
         Row(verticalAlignment = Alignment.CenterVertically) {

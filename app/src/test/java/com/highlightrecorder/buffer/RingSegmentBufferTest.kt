@@ -1,6 +1,8 @@
 package com.highlightrecorder.buffer
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -61,9 +63,63 @@ class RingSegmentBufferTest {
         val snap = buf.snapshot(5_000_000)
         val before = snap.last().endPtsUs
         feed(buf, seconds = 2, startPtsUs = 10_000_000)
-        // 快照内容(引用拷贝)仍有效,缓冲继续前进
+        // 快照已冻结,缓冲继续前进。
         assertEquals(before, snap.last().endPtsUs)
         assertTrue(buf.bufferedDurationUs >= 5_000_000)
+    }
+
+    @Test
+    fun `开放分片快照冻结包列表并共享编码字节`() {
+        val buf = RingSegmentBuffer(capacityUs = 1_000_000)
+        val bytes = byteArrayOf(1, 2, 3)
+        val first = EncodedPacket(bytes, 1_000_000, true)
+        buf.onPacket(first)
+        buf.onPacket(EncodedPacket(byteArrayOf(4), 1_033_333))
+        val snap = buf.snapshot(1_000_000)
+        val segment = snap.single()
+
+        // 继续写入同一个开放 GOP,而不是先给新 IDR。
+        buf.onPacket(EncodedPacket(byteArrayOf(5), 1_066_666))
+        assertEquals(2, segment.packets.size)
+        assertEquals(1_033_333L, segment.endPtsUs)
+        assertEquals(3, buf.snapshot(1_000_000).single().packets.size)
+        assertSame(first, segment.packets.first())
+        assertSame(bytes, segment.packets.first().data)
+        assertThrows(UnsupportedOperationException::class.java) {
+            (segment.packets as MutableList<EncodedPacket>).clear()
+        }
+        assertThrows(UnsupportedOperationException::class.java) {
+            (snap as MutableList<VideoSegment>).clear()
+        }
+        assertThrows(IllegalStateException::class.java) {
+            segment.append(EncodedPacket(byteArrayOf(6), 1_099_999))
+        }
+        buf.clear()
+        assertEquals(2, segment.packets.size)
+        assertEquals(1_033_333L, segment.endPtsUs)
+    }
+
+    @Test
+    fun `闭区间截止点保留等值包而拒绝后续包`() {
+        val buf = RingSegmentBuffer(capacityUs = 10_000_000)
+        buf.onPacket(EncodedPacket(byteArrayOf(1), 1_000_000, true))
+        buf.onPacket(EncodedPacket(byteArrayOf(2), 1_033_333))
+        buf.onPacket(EncodedPacket(byteArrayOf(3), 1_066_666))
+        buf.onPacket(EncodedPacket(byteArrayOf(4), 2_000_000, true))
+        val snap = buf.snapshot(10_000_000, cutoffPtsUs = 1_033_333)
+        assertEquals(listOf(1_000_000L, 1_033_333L), snap.flatMap { it.packets }.map { it.ptsUs })
+        assertEquals(1_033_333L, snap.single().endPtsUs)
+        assertTrue(buf.snapshot(10_000_000, cutoffPtsUs = 999_999).isEmpty())
+    }
+
+    @Test
+    fun `硬切段逐出IDR后快照等待可解码起点`() {
+        val buf = RingSegmentBuffer(capacityUs = 1_000_000, hardSegmentUs = 1_000_000)
+        buf.onPacket(EncodedPacket(byteArrayOf(1), 0, true))
+        for (i in 1..8) buf.onPacket(EncodedPacket(byteArrayOf(2), i * 600_000L))
+        assertTrue(buf.snapshot(1_000_000).isEmpty())
+        buf.onPacket(EncodedPacket(byteArrayOf(3), 5_000_000, true))
+        assertTrue(buf.snapshot(1_000_000).first().packets.first().isKeyFrame)
     }
 
     @Test

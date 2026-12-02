@@ -24,17 +24,28 @@ class CommunityRepository(context: Context) {
     // ======================== 账号 ========================
 
     suspend fun login(email: String, password: String): ApiResult<UserDto> {
+        val session = client.storeAccess.session()
         val res = call<TokenRes>(
             "POST", "/auth/login",
             client.json.encodeToString(LoginReq(email, password)), auth = false,
         )
-        if (res is ApiResult.Ok) client.storeAccess.saveSession(res.value)
-        return res.map { it.user }
+        return when (res) {
+            is ApiResult.Ok -> if (client.storeAccess.saveSession(res.value, session)) ApiResult.Ok(res.value.user)
+                else ApiResult.Err("账号已切换,请重试")
+            is ApiResult.Err -> res
+        }
     }
 
-    suspend fun logout() {
-        runCatching { call<Map<String, Boolean>>("POST", "/auth/logout", "{}") }
-        client.storeAccess.clearSession()
+    suspend fun logout(): ApiResult<Unit> {
+        val session = client.storeAccess.session()
+        val refresh = session.refreshToken ?: return ApiResult.Err("登录信息不完整,请重新登录")
+        return when (val result = call<Map<String, Boolean>>(
+            "POST", "/auth/logout", client.json.encodeToString(RefreshReq(refresh)),
+        )) {
+            is ApiResult.Ok -> if (client.storeAccess.clearSession(session.generation)) ApiResult.Ok(Unit)
+                else ApiResult.Err("账号已切换,请重试")
+            is ApiResult.Err -> result
+        }
     }
 
     suspend fun getCaptcha(): ApiResult<CaptchaRes> =
@@ -61,20 +72,47 @@ class CommunityRepository(context: Context) {
 
     // ======================== 上传 ========================
 
-    suspend fun createTicket(req: TicketReq): ApiResult<TicketRes> =
-        call("POST", "/app/upload/ticket", client.json.encodeToString(req))
+    suspend fun matchesOwner(owner: SessionOwner): Boolean {
+        val session = client.storeAccess.session()
+        return owner.matches(session.userId, session.generation)
+    }
 
-    suspend fun videoStatus(videoId: Int): ApiResult<VideoStatusRes> =
-        call("GET", "/app/videos/$videoId/status")
+    suspend fun createTicket(req: TicketReq, owner: SessionOwner): ApiResult<TicketRes> =
+        call("POST", "/app/upload/ticket", client.json.encodeToString(req), expectedOwner = owner)
 
-    suspend fun updateCover(videoId: Int, coverTimeSec: Double): ApiResult<Unit> =
+    suspend fun videoStatus(videoId: Int, owner: SessionOwner): ApiResult<VideoStatusRes> =
+        call("GET", "/app/videos/$videoId/status", expectedOwner = owner)
+
+    suspend fun updateCover(videoId: Int, coverTimeSec: Double, owner: SessionOwner): ApiResult<Unit> =
         call<Map<String, Boolean>>(
             "PATCH", "/app/videos/$videoId/cover",
-            client.json.encodeToString(UpdateCoverReq(coverTimeSec)),
+            client.json.encodeToString(UpdateCoverReq(coverTimeSec)), expectedOwner = owner,
         ).map { }
 
-    suspend fun myVideos(page: Int, pageSize: Int = 20): ApiResult<MyVideosRes> =
-        call("GET", "/me/videos?page=$page&pageSize=$pageSize")
+    suspend fun myVideos(
+        page: Int,
+        pageSize: Int = 12,
+        q: String = "",
+        searchField: VideoSearchField = VideoSearchField.ALL,
+    ): ApiResult<MyVideosRes> = call("GET", MyVideosQuery(q, searchField).path(page, pageSize))
+
+    suspend fun notifications(page: Int, pageSize: Int = 20): ApiResult<NotificationsRes> =
+        call("GET", "/me/notifications?page=$page&pageSize=$pageSize")
+
+    suspend fun unreadNotifications(): ApiResult<UnreadNotificationsRes> =
+        call("GET", "/me/notifications/unread-count")
+
+    suspend fun markNotificationRead(id: Int): ApiResult<Unit> =
+        call<Map<String, Boolean>>("POST", "/me/notifications/$id/read").map { }
+
+    suspend fun deleteVideo(videoId: Int): ApiResult<DeleteVideoRes> =
+        call("DELETE", "/me/videos/$videoId")
+
+    suspend fun playInfo(videoId: Int): ApiResult<PlayInfoRes> =
+        call("GET", "/videos/$videoId/play-info")
+
+    suspend fun appealVideo(videoId: Int): ApiResult<AppealRes> =
+        call("POST", "/videos/$videoId/appeal")
 
     // ======================== 内部 ========================
 
@@ -83,8 +121,9 @@ class CommunityRepository(context: Context) {
         path: String,
         jsonBody: String? = null,
         auth: Boolean = true,
+        expectedOwner: SessionOwner? = null,
     ): ApiResult<T> {
-        return when (val raw = client.execute(method, path, jsonBody, auth)) {
+        return when (val raw = client.execute(method, path, jsonBody, auth, expectedOwner)) {
             is ApiResult.Ok -> runCatching { client.json.decodeFromString<T>(raw.value) }
                 .fold(
                     onSuccess = { ApiResult.Ok(it) },

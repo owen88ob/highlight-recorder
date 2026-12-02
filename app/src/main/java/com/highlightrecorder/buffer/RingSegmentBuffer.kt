@@ -1,6 +1,7 @@
 package com.highlightrecorder.buffer
 
 import java.util.ArrayDeque
+import java.util.Collections
 
 /**
  * 视频环形分片缓冲:按关键帧切成 Segment,只保留最近 [capacityUs] 的画面。
@@ -76,24 +77,36 @@ class RingSegmentBuffer(
     }
 
     /**
-     * 取最近 [windowUs] 微秒的分片快照(含正在写入的开放分片)。
-     * 返回的列表按时间升序,首分片以 IDR 开头。
+     * 取最近 [windowUs] 微秒的分片快照(含开放分片),截止边界为闭区间。
+     * 包列表被冻结,后续追加/清空/逐出均不影响快照;编码字节不复制。
      */
-    fun snapshot(windowUs: Long): List<VideoSegment> = synchronized(lock) {
+    @JvmOverloads
+    fun snapshot(windowUs: Long, cutoffPtsUs: Long = Long.MAX_VALUE): List<VideoSegment> = synchronized(lock) {
+        require(windowUs >= 0) { "window must not be negative" }
         val all = segments.toMutableList()
         openSegment?.takeIf { it.packets.isNotEmpty() }?.let { all.add(it) }
-        if (all.isEmpty()) return@synchronized emptyList()
-
-        val newestEnd = all.last().endPtsUs
-        val cutoff = newestEnd - windowUs
-        val idx = all.indexOfFirst { it.endPtsUs >= cutoff }
-        all.subList(if (idx < 0) 0 else idx, all.size).toList()
+        val eligible = all.filter { it.startPtsUs <= cutoffPtsUs }
+        val newestEnd = eligible.maxOfOrNull { minOf(it.endPtsUs, cutoffPtsUs) }
+            ?: return@synchronized emptyList()
+        val from = newestEnd - windowUs
+        val idx = eligible.indexOfFirst { it.endPtsUs >= from }
+        val frozen = eligible.drop(if (idx < 0) 0 else idx)
+            .map { it.frozenCopy(cutoffPtsUs) }
+            .filter { it.packets.isNotEmpty() }
+        // 硬切段可能没有 IDR,从后续第一个可解码分片开始。
+        val firstKey = frozen.indexOfFirst { it.packets.first().isKeyFrame }
+        if (firstKey < 0) emptyList() else Collections.unmodifiableList(frozen.drop(firstKey))
     }
+
+    /** 最新编码视频 PTS,读取时与写包使用同一把锁。 */
+    val latestPtsUs: Long?
+        get() = synchronized(lock) { openSegment?.endPtsUs ?: segments.peekLast()?.endPtsUs }
 
     fun clear() = synchronized(lock) {
         segments.clear()
         openSegment = null
         totalBytes = 0
+        lastOverrunNotifyUs = 0L
     }
 
     private fun evictLocked() {
