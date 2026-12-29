@@ -38,6 +38,15 @@ class TimestampedPcmMixerTest {
         assertEquals(0, gap.getShort(0).toInt())
     }
 
+    @Test fun `fractional sample at a contiguous block boundary is mixed`() {
+        val mixer = TimestampedPcmMixer(sampleRate = 10)
+        mixer.appendSecondary(mono(10, 20), 1, 0L)
+        mixer.appendSecondary(mono(40, 50), 1, 200_000L)
+        val primary = pcm(3)
+        assertEquals(1, mixer.mixInto(primary, 4, 150_000L))
+        assertEquals(33, primary.getShort(0).toInt())
+    }
+
     @Test fun `mono duplicates into both channels and saturates`() {
         val mixer = TimestampedPcmMixer(sampleRate = 10)
         mixer.appendSecondary(mono(30000), 1, 0L, 100_000.0)

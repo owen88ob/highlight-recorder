@@ -504,19 +504,11 @@ class CapturePipeline(
             if (!running || stopped) return
             ++audioToken
         }
-        val audio = AudioCaptureEncoder(settings.audioSource, projection, settings.audioOffsetMs)
+        val nativeRate = context.getSystemService(android.media.AudioManager::class.java)
+            ?.getProperty(android.media.AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)?.toIntOrNull()
+        val audio = AudioCaptureEncoder(settings.audioSource, projection, settings.audioOffsetMs, nativeRate)
         audioEncoder = audio
         try {
-            runCatching {
-                val am = context.getSystemService(android.media.AudioManager::class.java)
-                FileLogger.log(
-                    TAG,
-                    "audio output props framesPerBuffer=" +
-                        am?.getProperty(android.media.AudioManager.PROPERTY_OUTPUT_FRAMES_PER_BUFFER) +
-                        " sampleRate=" +
-                        am?.getProperty(android.media.AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE),
-                )
-            }
             audio.listener = object : AudioCaptureEncoder.Listener {
                 override fun onPacket(packet: EncodedPacket) {
                     synchronized(snapshotLock) {

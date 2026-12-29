@@ -58,13 +58,12 @@ internal class TimestampedPcmMixer(
         val span = Span(adjustedStart, periodNs, channels, pcm.copyOf())
         SecondaryMixProbe.onSpanAppended?.invoke(adjustedStart / 1_000L, frames)
         val bytes = frames * channels * 2
-        while (pendingBytes + bytes > maxBytes && spans.size > 1) {
+        if (bytes > maxBytes) return
+        while (pendingBytes + bytes > maxBytes) {
             val removed = spans.removeFirst()
             pendingBytes -= removed.frames * removed.channels * 2
             lostFrames += removed.frames
-            if (spans.isNotEmpty()) nextStartNs = spans.last.endNs
         }
-        if (pendingBytes + bytes > maxBytes) return
         spans.addLast(span)
         pendingBytes += bytes
         nextStartNs = span.endNs
@@ -120,7 +119,9 @@ internal class TimestampedPcmMixer(
 
     private fun sampleAt(timeNs: Long): Long {
         var foundSpan: Span? = null
-        for (s in spans) {
+        val iter = spans.iterator()
+        while (iter.hasNext()) {
+            val s = iter.next()
             if (timeNs >= s.startNs && timeNs < s.endNs) {
                 foundSpan = s
                 break
@@ -128,12 +129,19 @@ internal class TimestampedPcmMixer(
         }
         val span = foundSpan ?: return NO_SAMPLE
         val raw = (timeNs - span.startNs) / span.periodNs
-        if (raw < -0.000001 || raw > span.frames - 1) return NO_SAMPLE
         val index = raw.toInt().coerceIn(0, span.frames - 1)
         val fraction = (raw - index).coerceIn(0.0, 1.0)
-        val next = (index + 1).coerceAtMost(span.frames - 1)
         val a = sample(span, index)
-        val b = sample(span, next)
+        val b = when {
+            fraction == 0.0 -> a
+            index + 1 < span.frames -> sample(span, index + 1)
+            iter.hasNext() -> {
+                val next = iter.next()
+                if (next.startNs != span.endNs) return NO_SAMPLE
+                sample(next, 0)
+            }
+            else -> return NO_SAMPLE
+        }
         val aLeft = (a shr 32).toInt()
         val aRight = a.toInt()
         val bLeft = (b shr 32).toInt()
