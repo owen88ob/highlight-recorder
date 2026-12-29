@@ -182,11 +182,11 @@ class FullGameSession(
         }
     }
 
-    fun requestStop(pendingConfirm: Boolean = false) {
+    fun requestStop(pendingConfirm: Boolean = false, discardQueued: Boolean = false) {
         pendingConfirmation = pendingConfirm
         if (closed) return
         stopping = true
-        queue.close()
+        queue.close(discardQueued)
     }
 
     suspend fun awaitClosed() {

@@ -51,6 +51,7 @@
 
         <service
             android:name=".service.RecordingService"
+            android:stopWithTask="false"
             android:exported="false"
             android:foregroundServiceType="mediaProjection|microphone" />
     </application>

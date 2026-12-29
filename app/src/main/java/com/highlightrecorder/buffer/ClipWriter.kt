@@ -13,6 +13,8 @@ import android.util.Log
 import com.highlightrecorder.data.FileLogger
 import com.highlightrecorder.data.MaterialStore
 import com.highlightrecorder.data.SaveDestination
+import com.highlightrecorder.data.RecordingFiles
+import kotlin.concurrent.read
 import java.io.File
 import java.nio.ByteBuffer
 import java.text.SimpleDateFormat
@@ -51,10 +53,12 @@ object ClipWriter {
         interleaveTracks: Boolean = false,
         destination: SaveDestination = SaveDestination.ALBUM,
         materialStore: MaterialStore? = null,
-    ): Result = writeInternal(
-        context, video, audio, videoFormat, audioFormat,
-        shouldCancel, onStage, interleaveTracks, destination, materialStore,
-    )
+    ): Result = RecordingFiles.transactions.read {
+        writeInternal(
+            context, video, audio, videoFormat, audioFormat,
+            shouldCancel, onStage, interleaveTracks, destination, materialStore,
+        )
+    }
 
     private fun writeInternal(
         context: Context,
@@ -69,6 +73,7 @@ object ClipWriter {
         materialStore: MaterialStore?,
     ): Result {
         var legacyFile: File? = null
+        var legacyFinal: File? = null
         var pendingUri: Uri? = null
         var privateTarget: MaterialStore.Target? = null
         var muxer: MediaMuxer? = null
@@ -111,7 +116,8 @@ object ClipWriter {
                 @Suppress("DEPRECATION")
                 val dir = File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES), SUB_DIR)
                 check(dir.isDirectory || dir.mkdirs()) { "cannot create clip directory" }
-                val file = File(dir, name)
+                legacyFinal = File(dir, name)
+                val file = File(dir, ".${UUID.randomUUID()}.part")
                 check(file.createNewFile()) { "clip name already exists" }
                 legacyFile = file
                 progress.checkCancelled()
@@ -182,7 +188,9 @@ object ClipWriter {
                 Result(uri, durationMs, querySize(context, uri))
             } else {
                 val file = checkNotNull(legacyFile)
-                Result(Uri.fromFile(file), durationMs, file.length())
+                val final = checkNotNull(legacyFinal)
+                check(!final.exists() && file.renameTo(final)) { "legacy clip publish failed" }
+                Result(Uri.fromFile(final), durationMs, final.length())
             }
             progress.stage("complete")
             Log.i(TAG, "clip saved: ${result.uri} ${result.durationMs}ms ${result.sizeBytes}B")

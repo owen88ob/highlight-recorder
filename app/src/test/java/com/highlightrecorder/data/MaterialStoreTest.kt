@@ -171,6 +171,7 @@ class MaterialStoreTest {
         assertNull(restored.get(source.sourceKey))
         assertTrue(restored.index.snapshot().isEmpty())
         assertTrue(fixtureExports.deleted.isEmpty())
+        TransientCacheCleaner().cleanMedia(part.parentFile!!.canonicalFile) { restored.index.snapshot().map { it.filename }.toSet() }
         assertTrue(!part.exists())
     }
 

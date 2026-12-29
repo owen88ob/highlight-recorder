@@ -1,5 +1,7 @@
 package com.highlightrecorder.service
 
+import com.highlightrecorder.data.RecordingFiles
+import com.highlightrecorder.data.TransientCacheCleaner
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -150,7 +152,11 @@ class RecordingService : Service() {
     private var ticker: Job? = null
     private var overlay: OverlayManager? = null
     private var fullGame: com.highlightrecorder.buffer.FullGameSession? = null
+    // Main-thread ownership passes from capture to confirmation and then to the publisher.
+    private var awaitingDecision: com.highlightrecorder.buffer.FullGameSession? = null
+    private var taskRemoved = false
     private var fullGameJob: Job? = null
+    private var fullGameCommitJob: Job? = null
     private var fullGameOnlySession = false
     private var pendingAutoStartFullGame = false
     private var audioSettled = false
@@ -261,6 +267,7 @@ class RecordingService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (taskRemoved) return START_NOT_STICKY
         runCatching { com.highlightrecorder.data.MaterialStore.get(applicationContext) }
             .onFailure {
                 trace("material_recovery", "index unavailable")
@@ -581,6 +588,7 @@ class RecordingService : Service() {
             onSpaceCheck = { filesDir.usableSpace > 512L * 1024 * 1024 },
         )
         try {
+            RecordingFiles.claim(sessionWriter.id)
             sessionWriter.start(format, p.audioFormat)
             fullGame = sessionWriter
             p.fullGame = sessionWriter
@@ -596,6 +604,7 @@ class RecordingService : Service() {
         } catch (t: Throwable) {
             FileLogger.log(TAG, "full-game start failed", t)
             sessionWriter.requestStop()
+            RecordingFiles.release(sessionWriter.id)
             fullGameStatus.value = FullGameStatus(message = "整局启动失败: ${describe(t)}")
         }
     }
@@ -604,6 +613,7 @@ class RecordingService : Service() {
         val sessionWriter = fullGame ?: return
         fullGame = null
         pipeline?.fullGame = null
+        awaitingDecision = sessionWriter
         val durationSec = sessionWriter.elapsedSeconds
         val isStandalone = fullGameOnlySession
         val shouldConfirm = allowConfirmDialog && SettingsHolder.current.confirmSaveFullGame && !destroyed
@@ -633,7 +643,6 @@ class RecordingService : Service() {
             )
         }
 
-        fullGameJob?.cancel()
         fullGameJob = saveWorkers.launch {
             try {
                 withContext(Dispatchers.IO) { sessionWriter.awaitClosed() }
@@ -641,7 +650,10 @@ class RecordingService : Service() {
                 val record = repo.recoverable(includePendingConfirmation = true).firstOrNull { it.id == sessionWriter.id }
                 if (record == null || record.segments.isEmpty()) {
                     repo.discard(sessionWriter.id)
+                    RecordingFiles.release(sessionWriter.id)
                     withContext(Dispatchers.Main) {
+                        if (awaitingDecision === sessionWriter) awaitingDecision = null
+                        if (taskRemoved) return@withContext
                         fullGameStatus.value = FullGameStatus(message = "录制时间过短，已自动舍弃")
                         if (!isStandalone && pipeline != null) {
                             updateNotification("整局已结束，回录继续")
@@ -655,6 +667,7 @@ class RecordingService : Service() {
 
                 if (shouldConfirm && !destroyed) {
                     withContext(Dispatchers.Main) {
+                        if (taskRemoved) return@withContext
                         val mgr = overlay ?: OverlayManager(this@RecordingService).also { overlay = it }
                         if (mgr.canDraw()) {
                             mgr.showFullGameConfirmDialog(
@@ -674,10 +687,12 @@ class RecordingService : Service() {
                     return@launch
                 }
 
-                finalizeFullGameSave(sessionWriter.id, isStandalone, openApp = false)
+                withContext(Dispatchers.Main) { finalizeFullGameSave(sessionWriter.id, isStandalone, openApp = false) }
             } catch (t: Throwable) {
+                RecordingFiles.release(sessionWriter.id)
                 FileLogger.log(TAG, "full-game stop processing failed", t)
                 withContext(Dispatchers.Main) {
+                    if (taskRemoved) return@withContext
                     fullGameStatus.value = FullGameStatus(message = "整局保存异常，已完成分段保留")
                     if (!isStandalone && pipeline != null) {
                         updateNotification("整局已结束，回录继续")
@@ -695,40 +710,38 @@ class RecordingService : Service() {
         isStandalone: Boolean,
         openApp: Boolean,
     ) {
-        val runImmediateOnMain: (() -> Unit) -> Unit = { block ->
-            if (Looper.myLooper() == Looper.getMainLooper()) block() else mainHandler.post(block)
+        if (taskRemoved || awaitingDecision?.id != sessionId) return
+        awaitingDecision = null
+        fullGameStatus.value = fullGameStatus.value.copy(
+            active = false,
+            stopping = true,
+            fullGameOnly = isStandalone && pipeline != null,
+            message = "正在合并保存整局...",
+        )
+        if (openApp) {
+            (overlay ?: OverlayManager(this)).openApp(route = "library")
+            mainHandler.postDelayed({
+                if (!MainActivity.isResumed) {
+                    Toast.makeText(
+                        this,
+                        "正在保存整局！若未自动跳回，请点击通知打开视频库或开启「后台弹出界面」",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                    postStoppedNotification(
+                        text = "整局保存中，点击打开视频库",
+                        standaloneTitle = isStandalone,
+                        openLibraryOnTap = true,
+                    )
+                }
+            }, 600L)
         }
-        runImmediateOnMain {
-            fullGameStatus.value = fullGameStatus.value.copy(
-                active = false,
-                stopping = true,
-                fullGameOnly = isStandalone && pipeline != null,
-                message = "正在合并保存整局...",
-            )
-            if (openApp) {
-                (overlay ?: OverlayManager(this)).openApp(route = "library")
-                mainHandler.postDelayed({
-                    if (!MainActivity.isResumed) {
-                        Toast.makeText(
-                            this,
-                            "正在保存整局！若未自动跳回，请点击通知打开视频库或开启「后台弹出界面」",
-                            Toast.LENGTH_LONG,
-                        ).show()
-                        postStoppedNotification(
-                            text = "整局保存中，点击打开视频库",
-                            standaloneTitle = isStandalone,
-                            openLibraryOnTap = true,
-                        )
-                    }
-                }, 600L)
-            }
-        }
-        saveWorkers.launch {
+        fullGameCommitJob = saveWorkers.launch {
             try {
                 val repo = com.highlightrecorder.data.FullGameRepository(applicationContext)
                 val record = repo.recoverable(includePendingConfirmation = true).firstOrNull { it.id == sessionId }
                 val result = if (record == null) null else repo.publish(record)
                 withContext(Dispatchers.Main) {
+                    if (taskRemoved) return@withContext
                     fullGameStatus.value = FullGameStatus(
                         active = false,
                         stopping = false,
@@ -764,6 +777,7 @@ class RecordingService : Service() {
             } catch (t: Throwable) {
                 FileLogger.log(TAG, "full-game save failed", t)
                 withContext(Dispatchers.Main) {
+                    if (taskRemoved) return@withContext
                     fullGameStatus.value = FullGameStatus(message = "整局保存异常，已完成分段保留")
                     fullGamePublishedEvents.tryEmit(false)
                     if (isStandalone && !destroyed && pipeline == null) {
@@ -771,6 +785,8 @@ class RecordingService : Service() {
                         stopSelf()
                     }
                 }
+            } finally {
+                RecordingFiles.release(sessionId)
             }
         }
     }
@@ -779,6 +795,8 @@ class RecordingService : Service() {
         sessionId: String,
         isStandalone: Boolean,
     ) {
+        if (taskRemoved || awaitingDecision?.id != sessionId) return
+        awaitingDecision = null
         mainHandler.post {
             fullGameStatus.value = FullGameStatus(
                 active = false,
@@ -787,11 +805,12 @@ class RecordingService : Service() {
                 message = "已舍弃本次整局录制",
             )
         }
-        saveWorkers.launch {
+        fullGameCommitJob = saveWorkers.launch {
             try {
                 com.highlightrecorder.data.FullGameRepository(applicationContext).discard(sessionId)
                 trace("full_game_discard", "id=$sessionId")
                 withContext(Dispatchers.Main) {
+                    if (taskRemoved) return@withContext
                     if (!isStandalone && pipeline != null) {
                         updateNotification("已舍弃整局，回录继续")
                     } else if (isStandalone && !destroyed && pipeline == null) {
@@ -802,11 +821,14 @@ class RecordingService : Service() {
             } catch (t: Throwable) {
                 FileLogger.log(TAG, "full-game discard failed", t)
                 withContext(Dispatchers.Main) {
+                    if (taskRemoved) return@withContext
                     if (isStandalone && !destroyed && pipeline == null) {
                         removeForeground()
                         stopSelf()
                     }
                 }
+            } finally {
+                RecordingFiles.release(sessionId)
             }
         }
     }
@@ -1358,6 +1380,10 @@ class RecordingService : Service() {
     override fun onDestroy() {
         val ownedSession = activeSession?.let(sessions::isCurrent) == true
         destroyed = true
+        if (overlay?.isConfirmDialogShowing == true) {
+            awaitingDecision?.let { RecordingFiles.release(it.id) }
+            awaitingDecision = null
+        }
         cleanup("service_destroyed")
         if (ownedSession) {
             state.value = State.Idle
@@ -1369,11 +1395,25 @@ class RecordingService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        if (activeSession != null || pipeline != null) {
-            stopRecording("task_removed", message = "App 已从最近任务移除，录制已停止")
-        } else {
-            stopSelf()
+        taskRemoved = true
+        val abandoned = listOfNotNull(fullGame, awaitingDecision).distinct()
+        fullGame = null
+        awaitingDecision = null
+        pipeline?.fullGame = null
+        abandoned.forEach { it.requestStop(discardQueued = true) }
+        stopCaptureOnly("task_removed")
+        runCatching { overlay?.destroyAll() }.onFailure { Log.w(TAG, "destroy overlay", it) }
+        overlay = null
+        fullGameStatus.value = FullGameStatus()
+        removeForeground()
+        saveWorkers.launch {
+            abandoned.forEach { it.awaitClosed() }
+            fullGameJob?.join()
+            abandoned.forEach { RecordingFiles.release(it.id) }
+            fullGameCommitJob?.join()
+            TransientCacheCleaner.run(applicationContext, "task_removed")
         }
+        stopSelf()
         super.onTaskRemoved(rootIntent)
     }
 }
