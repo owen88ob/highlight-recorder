@@ -9,6 +9,7 @@ internal class HardwareFrameClock(private val sampleRate: Int) {
 
     fun timestampUs(framePosition: Long, timestampUs: Long): Long? {
         if (framePosition < 0 || timestampUs <= 0) return null
+        if (framePosition < lastFrame) return null
         val candidate = timestampUs - framePosition * 1_000_000L / sampleRate
         val phase = phaseUs
         if (phase == null || abs(candidate - phase) > 100_000L) {
@@ -16,9 +17,14 @@ internal class HardwareFrameClock(private val sampleRate: Int) {
             // explicitly instead of assuming that read count and hardware frames agree.
             phaseUs = candidate
         }
-        if (framePosition <= lastFrame) return null
         lastFrame = framePosition
         return timestampUs
+    }
+
+    /** A timestamp describes the hardware head, which can lead the block just read. */
+    fun readTimeUs(head: Long, headUs: Long, firstFrame: Long): Long? {
+        timestampUs(head, headUs) ?: return null
+        return checkNotNull(phaseUs) + firstFrame * 1_000_000L / sampleRate
     }
 
     fun reset() {
