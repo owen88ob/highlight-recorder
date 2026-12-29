@@ -19,20 +19,21 @@ import android.widget.FrameLayout
 import android.widget.TextView
 import com.highlightrecorder.data.SettingsHolder
 
-/** 保留自定义中心文字和录制呼吸点;保存反馈由设置单独控制。 */
+/** 保留自定义中心文字和静态录制指示点;保存反馈由设置单独控制。 */
 class FloatingButtonView(context: Context) : FrameLayout(context) {
     private val mainHandler = Handler(Looper.getMainLooper())
     private val dot: View
     private val label: TextView
     private val iconView: IconGraphicView
-    private val feedback: SaveFeedbackView
+    private val feedback = SaveFeedbackView(context)
     private val circle: FrameLayout
-    private val circleDrawable = GradientDrawable().apply {
+    private val circleDrawable = GradientDrawable(
+        GradientDrawable.Orientation.TL_BR,
+        intArrayOf(0xE4475664.toInt(), 0xDF222D38.toInt(), 0xE5141B25.toInt()),
+    ).apply {
         shape = GradientDrawable.OVAL
-        setColor(0xCC1B1B2F.toInt())
-        setStroke(dp(1.5f), Color.WHITE)
+        setStroke(dp(1), 0xA5CEE0EC.toInt())
     }
-    private var breathing: ValueAnimator? = null
     private var spinner: ValueAnimator? = null
     private var popAnimator: ValueAnimator? = null
     private var recording = false
@@ -42,6 +43,7 @@ class FloatingButtonView(context: Context) : FrameLayout(context) {
     private var detached = false
     private val clearSuccess = Runnable {
         feedback.success = false
+        updateCenter()
         feedback.invalidate()
     }
 
@@ -66,16 +68,16 @@ class FloatingButtonView(context: Context) : FrameLayout(context) {
             visibility = if (settings.overlayIconMode) GONE else VISIBLE
         }
         circle.addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        feedback = SaveFeedbackView(context)
         circle.addView(feedback, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         dot = View(context).apply {
             background = GradientDrawable().apply {
                 shape = GradientDrawable.OVAL
-                setColor(0xFFE53935.toInt())
+                setColor(0xFFFF837C.toInt())
+                setStroke(dp(1), 0xFF26313D.toInt())
             }
             visibility = GONE
         }
-        circle.addView(dot, LayoutParams(dp(10), dp(10), Gravity.TOP or Gravity.END).apply {
+        circle.addView(dot, LayoutParams(dp(8), dp(8), Gravity.TOP or Gravity.END).apply {
             topMargin = dp(4)
             marginEnd = dp(4)
         })
@@ -90,12 +92,8 @@ class FloatingButtonView(context: Context) : FrameLayout(context) {
     fun updateAppearance() = onMain {
         val currentSettings = SettingsHolder.current
         alpha = currentSettings.overlayAlpha.coerceIn(0f, 1f)
-        val iconMode = currentSettings.overlayIconMode
-        iconView.visibility = if (iconMode) VISIBLE else GONE
-        label.visibility = if (iconMode) GONE else VISIBLE
-        if (!iconMode) {
-            label.text = currentSettings.overlayLabel.trim().take(4).ifBlank { "存" }
-        }
+        updateCenter()
+        updateSpinner()
         val size = OverlayPositionHelper.buttonSize(resources.displayMetrics.density, currentSettings.overlayScale)
         val circleLp = circle.layoutParams
         if (circleLp != null && (circleLp.width != size.visible || circleLp.height != size.visible)) {
@@ -116,18 +114,12 @@ class FloatingButtonView(context: Context) : FrameLayout(context) {
 
     fun setRecording(recording: Boolean) = onMain {
         this.recording = recording
-        val currentSettings = SettingsHolder.current
-        val iconMode = currentSettings.overlayIconMode
-        iconView.visibility = if (iconMode) VISIBLE else GONE
-        label.visibility = if (iconMode) GONE else VISIBLE
-        if (!iconMode) {
-            label.text = currentSettings.overlayLabel.trim().take(4).ifBlank { "存" }
-        }
-        updateBreathing()
+        updateRecordingDot()
     }
 
     fun setSavingState(saving: Boolean, success: Boolean? = null) = onMain {
         this.saving = saving
+        if (!saving && success == true && successHandled) return@onMain
         mainHandler.removeCallbacks(clearSuccess)
         feedback.success = false
         if (saving || success != true) successHandled = false
@@ -138,8 +130,17 @@ class FloatingButtonView(context: Context) : FrameLayout(context) {
                 mainHandler.postDelayed(clearSuccess, 800L)
             }
         }
+        updateCenter()
         updateSpinner()
         feedback.invalidate()
+    }
+
+    private fun updateCenter() {
+        val settings = SettingsHolder.current
+        val showCenter = !feedback.success || !settings.saveVisualFeedback
+        iconView.visibility = if (showCenter && settings.overlayIconMode) VISIBLE else GONE
+        label.visibility = if (showCenter && !settings.overlayIconMode) VISIBLE else GONE
+        if (!settings.overlayIconMode) label.text = settings.overlayLabel.trim().take(4).ifBlank { "存" }
     }
 
     /** 设置整局录制状态，并触发专属的开始/结束动效与视觉标识。 */
@@ -154,14 +155,9 @@ class FloatingButtonView(context: Context) : FrameLayout(context) {
     }
 
     private fun updateCircleAppearance() {
-        if (fullGameActive) {
-            // 整局录制中：外圈为鲜明活力的橙金色加粗光环（2.5dp 亮金橙，与普通录制的细白线强烈对比）
-            circleDrawable.setStroke(dp(2.5f), 0xFFFF9800.toInt())
-        } else {
-            // 普通回录状态：经典细白边框（1.5dp 白色）
-            circleDrawable.setStroke(dp(1.5f), Color.WHITE)
-        }
-        circle.background = circleDrawable
+        val rim = if (fullGameActive) 0xFFFFC780.toInt() else 0xA5CEE0EC.toInt()
+        circleDrawable.setStroke(dp(if (fullGameActive) 2 else 1), rim)
+        iconView.invalidate()
     }
 
     private fun playStartPopAnimation() {
@@ -180,8 +176,8 @@ class FloatingButtonView(context: Context) : FrameLayout(context) {
 
     private fun playStopDoneAnimation() {
         popAnimator?.cancel()
-        // 瞬间闪烁翠绿确认光环（500ms），随后平滑恢复为普通白色细框
-        circleDrawable.setStroke(dp(2.5f), 0xFF4CAF50.toInt())
+        // 瞬间闪烁翠绿确认光环（500ms），随后平滑恢复为默认细框
+        circleDrawable.setStroke(dp(2.5f), 0xFF9AECCB.toInt())
         circle.background = circleDrawable
         mainHandler.postDelayed({
             if (!fullGameActive) {
@@ -193,8 +189,6 @@ class FloatingButtonView(context: Context) : FrameLayout(context) {
     /** hide/detach 都可调用;全部动画和延迟任务在主线程停止。 */
     fun cancelAnimations() = onMain {
         mainHandler.removeCallbacksAndMessages(null)
-        breathing?.cancel()
-        breathing = null
         spinner?.cancel()
         spinner = null
         popAnimator?.cancel()
@@ -204,6 +198,7 @@ class FloatingButtonView(context: Context) : FrameLayout(context) {
         dot.alpha = 1f
         feedback.saving = false
         feedback.success = false
+        updateCenter()
         feedback.invalidate()
         successHandled = false
     }
@@ -211,7 +206,7 @@ class FloatingButtonView(context: Context) : FrameLayout(context) {
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         detached = false
-        updateBreathing()
+        updateRecordingDot()
         updateSpinner()
     }
 
@@ -221,10 +216,8 @@ class FloatingButtonView(context: Context) : FrameLayout(context) {
         super.onDetachedFromWindow()
     }
 
-    private fun updateBreathing() {
+    private fun updateRecordingDot() {
         // 静态常亮指示录制中,坚决避免在悬浮球运行无限高频动画(防止每 8ms 触发一次 View invalidate / Surface 提交抢占前台游戏 GPU/CPU)
-        breathing?.cancel()
-        breathing = null
         dot.alpha = 1f
         dot.visibility = if (recording) VISIBLE else GONE
     }
@@ -283,40 +276,45 @@ class FloatingButtonView(context: Context) : FrameLayout(context) {
             if (saving) {
                 val inset = dp(3).toFloat()
                 arc.set(inset, inset, width - inset, height - inset)
-                paint.color = Color.WHITE
+                paint.color = 0xFFB9EBF7.toInt()
                 canvas.drawArc(arc, angle, 100f, false, paint)
             } else if (success) {
-                paint.color = 0xFF80E5A6.toInt()
+                paint.color = 0xFF9AECCB.toInt()
                 check.reset()
-                check.moveTo(width * 0.59f, height * 0.77f)
-                check.lineTo(width * 0.67f, height * 0.85f)
-                check.lineTo(width * 0.82f, height * 0.67f)
+                check.moveTo(width * 0.29f, height * 0.51f)
+                check.lineTo(width * 0.44f, height * 0.66f)
+                check.lineTo(width * 0.73f, height * 0.35f)
                 canvas.drawPath(check, paint)
             }
         }
     }
 
-    /** 绘制录制/快门纯图形图标(无需文字)。 */
+    /** 以 24 单位画布绘制白色摄像机，圆角机身与右侧镜头相接。 */
     private inner class IconGraphicView(context: Context) : View(context) {
-        private val paintFill = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.FILL
-            color = Color.WHITE
-        }
-        private val paintStroke = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            style = Paint.Style.STROKE
-            strokeWidth = dp(2f).toFloat()
-            color = Color.WHITE
+        private val ink = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val body = RectF(5.5f, 8f, 14.8f, 16f)
+        private val lens = Path().apply {
+            moveTo(14.5f, 11f)
+            lineTo(18.9f, 8.5f)
+            lineTo(18.9f, 15.5f)
+            lineTo(14.5f, 13f)
+            close()
         }
 
         override fun onDraw(canvas: Canvas) {
-            super.onDraw(canvas)
-            val cx = width / 2f
-            val cy = height / 2f
-            val outerRadius = width * 0.28f
-            val innerRadius = width * 0.18f
-            // 外圈圆环 + 内圈实心圆心
-            canvas.drawCircle(cx, cy, outerRadius, paintStroke)
-            canvas.drawCircle(cx, cy, innerRadius, paintFill)
+            canvas.save()
+            canvas.scale(width / 24f, height / 24f)
+            ink.style = Paint.Style.STROKE
+            ink.strokeCap = Paint.Cap.ROUND
+            ink.strokeWidth = 0.65f
+            ink.color = if (fullGameActive) 0xDFFFD392.toInt() else 0xBBC2E3EE.toInt()
+            canvas.drawArc(3.3f, 3.3f, 20.7f, 20.7f, 100f, 120f, false, ink)
+            canvas.drawArc(3.3f, 3.3f, 20.7f, 20.7f, 280f, 70f, false, ink)
+            ink.style = Paint.Style.FILL
+            ink.color = Color.WHITE
+            canvas.drawRoundRect(body, 1.4f, 1.4f, ink)
+            canvas.drawPath(lens, ink)
+            canvas.restore()
         }
     }
 

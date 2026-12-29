@@ -74,7 +74,7 @@ class SettingsRepository(private val context: Context) {
             saveVisualFeedback = p[Keys.SAVE_VISUAL_FEEDBACK] ?: true,
             overlayEdgeHide = p[Keys.OVERLAY_EDGE] ?: false,
             overlayDisabled = p[Keys.OVERLAY_DISABLED] ?: false,
-            overlayIconMode = p[Keys.OVERLAY_ICON_MODE] ?: false,
+            overlayIconMode = p[Keys.OVERLAY_ICON_MODE] ?: true,
             overlayLabel = p[Keys.OVERLAY_LABEL]?.trim()?.takeIf { it.isNotEmpty() }?.take(4) ?: "存",
             overlayClickAction = p[Keys.OVERLAY_CLICK]?.let { runCatching { OverlayAction.valueOf(it) }.getOrNull() } ?: OverlayAction.SAVE,
             overlayDoubleClickAction = migratedDoubleClickAction(p),

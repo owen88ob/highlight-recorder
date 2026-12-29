@@ -28,7 +28,7 @@ data class RecordingSettings(
     /** 无悬浮窗模式:完全不显示悬浮球,用通知栏按钮控制录制/保存。 */
     val overlayDisabled: Boolean = false,
     /** 悬浮球图标模式:true 显示相机图标,false 显示中心文字。 */
-    val overlayIconMode: Boolean = false,
+    val overlayIconMode: Boolean = true,
     /** 悬浮球中心文字,默认“存”,可自定义 */
     val overlayLabel: String = "存",
     /** 单击/双击/三击/长按手势,见 OverlayAction */
