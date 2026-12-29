@@ -667,7 +667,7 @@ fun SettingsScreen(
                     Column(Modifier.weight(1f)) {
                         Text("图标模式")
                         Text(
-                            "开启后悬浮球显示快门相机图标，不再显示文字",
+                            "开启后显示白色摄像机图标，关闭后可自定义文字",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

@@ -32,7 +32,7 @@ class OverlaySettingsTest {
         assertFalse(defaults.overlayAutoSnap)
         assertTrue(defaults.saveHaptics)
         assertTrue(defaults.saveVisualFeedback)
-        assertFalse(defaults.overlayIconMode)
+        assertTrue(defaults.overlayIconMode)
         assertEquals(30, defaults.materialAutoDeleteDays)
         assertTrue(defaults.confirmSaveFullGame)
 
@@ -119,7 +119,7 @@ class OverlaySettingsTest {
         val custom = RecordingSettings(
             overlayDoubleClickAction = OverlayAction.NONE,
             overlayLongPressAction = OverlayAction.TOGGLE_FULL_GAME,
-            overlayIconMode = true,
+            overlayIconMode = false,
             materialAutoDeleteDays = 15,
         )
         val prefs = mutablePreferencesOf()
@@ -127,7 +127,7 @@ class OverlaySettingsTest {
         val loaded = SettingsRepository.fromPrefs(prefs)
         assertEquals(OverlayAction.NONE, loaded.overlayDoubleClickAction)
         assertEquals(OverlayAction.TOGGLE_FULL_GAME, loaded.overlayLongPressAction)
-        assertTrue(loaded.overlayIconMode)
+        assertFalse(loaded.overlayIconMode)
         assertEquals(15, loaded.materialAutoDeleteDays)
     }
 
