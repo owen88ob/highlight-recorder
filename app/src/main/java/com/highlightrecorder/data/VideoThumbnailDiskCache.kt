@@ -22,7 +22,7 @@ internal class VideoThumbnailDiskCache(
     private val clock: () -> Long = System::currentTimeMillis,
     private val bitmapDecoder: (String) -> Bitmap? = android.graphics.BitmapFactory::decodeFile,
 ) : ThumbnailDiskCache {
-    private val lock = Any()
+    private val lock = writeLock
     private var index: LinkedHashMap<String, Entry>? = null
     private var totalBytes = 0L
 
@@ -147,6 +147,7 @@ internal class VideoThumbnailDiskCache(
     private fun fileFor(key: String): File = File(directory, "$FILE_PREFIX${sha256(key)}$FILE_SUFFIX")
 
     companion object {
+        internal val writeLock = Any()
         private const val FILE_PREFIX = "thumbnail-"
         private const val FILE_SUFFIX = ".webp"
 

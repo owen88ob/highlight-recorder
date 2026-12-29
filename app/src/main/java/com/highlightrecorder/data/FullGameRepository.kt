@@ -86,7 +86,7 @@ class FullGameRepository(private val context: Context) {
             val runs = volumeRuns(readySegments)
             val completed = record.completedVolumes.toMutableList()
             runs.forEachIndexed { index, segments ->
-                val staging = if (segments.size == 1) null else File.createTempFile("full-game-", ".mp4", context.cacheDir)
+                val staging = if (segments.size == 1) null else File.createTempFile("full-game-", ".mp4", sourceDir)
                 try {
                     val source = if (staging == null) File(sourceDir, segments.single().filename) else {
                         combine(sourceDir, segments, staging)

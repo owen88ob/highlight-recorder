@@ -21,6 +21,9 @@ import java.util.concurrent.TimeUnit
 
 /** 同一源文件先检查活动任务,然后在锁内准备独立缓存并提交不可变选项。 */
 object UploadScheduler {
+    internal const val CACHE_TAG = "upload-cache:"
+    internal suspend fun withEnqueueLock(action: () -> Unit) = enqueueMutex.withLock { action() }
+
     private val enqueueMutex = Mutex()
 
     fun workName(mediaStoreId: Long, owner: SessionOwner) = uploadWorkName(mediaStoreId, owner)
@@ -64,6 +67,7 @@ object UploadScheduler {
                     input.use { stream -> cacheFile.outputStream().use { stream.copyTo(it) } }
                     check(repo.matchesOwner(owner)) { "上传账号已退出或切换,请重新发起" }
                     val request = OneTimeWorkRequestBuilder<UploadWorker>()
+                        .addTag(CACHE_TAG + cacheName)
                         .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                         .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)
                         .setInputData(

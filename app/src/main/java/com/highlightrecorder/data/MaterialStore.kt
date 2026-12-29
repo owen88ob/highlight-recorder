@@ -10,6 +10,7 @@ import android.provider.MediaStore
 import java.io.File
 import java.io.IOException
 import java.util.UUID
+import kotlin.concurrent.read
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -149,11 +150,6 @@ class MaterialStore internal constructor(
     }
 
     private fun recoverUncommittedFiles() {
-        root.listFiles()?.forEach { file ->
-            if (file.name.matches(Regex("\\.[0-9a-fA-F-]{36}\\.part"))) {
-                if (!file.delete()) FileLogger.log("MaterialStore", "unfinished private file retained: ${file.name}")
-            }
-        }
         index.snapshot().filter { it.deleting }.forEach { record ->
             val file = index.fileFor(record)
             if (file.exists() && !file.delete()) return@forEach
@@ -182,16 +178,20 @@ class MaterialStore internal constructor(
     }
 
     suspend fun saveToPrivate(uri: Uri, name: String, durationMs: Long, sizeBytes: Long): VideoItem? = withContext(Dispatchers.IO) {
+        RecordingFiles.transactions.read { copyToPrivate(uri, name, durationMs, sizeBytes) }
+    }
+
+    private fun copyToPrivate(uri: Uri, name: String, durationMs: Long, sizeBytes: Long): VideoItem? {
         val key = index.newKey()
         val id = index.allocateId()
         val file = File(root, "$key.mp4")
-        if (!root.isDirectory && !root.mkdirs()) return@withContext null
+        if (!root.isDirectory && !root.mkdirs()) return null
         val staging = File(root, ".$key.part")
         var published = false
-        try {
+        return try {
             context.contentResolver.openInputStream(uri)?.use { input ->
                 staging.outputStream().use { output -> input.copyTo(output) }
-            } ?: return@withContext null
+            } ?: return null
             check(staging.length() == sizeBytes || sizeBytes <= 0L) { "source size changed" }
             check(staging.renameTo(file)) { "private clip rename failed" }
             val record = MaterialRecord(key, id, file.name, name, durationMs, file.length(), System.currentTimeMillis())
@@ -214,7 +214,7 @@ class MaterialStore internal constructor(
 
     /** Exporting never replaces the private item's identity or playback URI. */
     suspend fun exportToAlbum(item: VideoItem): VideoItem? = withContext(Dispatchers.IO) {
-        synchronized(exportLock) { exportToAlbumLocked(item) }
+        RecordingFiles.transactions.read { synchronized(exportLock) { exportToAlbumLocked(item) } }
     }
 
     private fun exportToAlbumLocked(item: VideoItem): VideoItem? {

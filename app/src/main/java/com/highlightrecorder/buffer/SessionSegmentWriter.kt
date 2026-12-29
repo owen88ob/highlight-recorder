@@ -148,8 +148,12 @@ class SessionPacketQueue(
 
     fun peek(): QueuedPacket? = lock.withLock { queue.peekFirst() }
 
-    fun close() {
+    fun close(discardQueued: Boolean = false) {
         lock.withLock {
+            if (discardQueued) {
+                queue.clear()
+                bytes = 0L
+            }
             closed = true
             available.signalAll()
         }
